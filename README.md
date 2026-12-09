@@ -17,6 +17,8 @@
 
 ![Fakeify window](docs/screenshot.png)
 
+📖 **[User manual](docs/MANUAL.md)** — everything about the app, the agent server, the VS Code extension and the command line.
+
 ## Four ways to use it
 
 | | What | Get it |
@@ -29,13 +31,14 @@
 ## The Windows app
 
 1. Copy some data (an API response, a CSV export, a config file, a log…).
-2. Click **Paste & Fakeify**.
+2. Click **Paste & Fakeify** — or just paste or type into the left side; with **Live fakeify** on, the right side updates as you go.
 3. The fake version is already on your clipboard — paste it into your AI chat.
 
 - **Highlight changes** — every replaced value is coloured: red on the real side, green on the fake side. `F8` / `Shift+F8` jump between changes.
 - **View** — side by side (both sides scroll together), real data only, or fake data only (`Ctrl+1` / `Ctrl+2` / `Ctrl+3`).
 - **Auto-detects the format**, or pick one from the list.
 - **Consistent values** (on by default): the same real value always becomes the same fake value, so IDs, emails and foreign keys still line up across rows.
+- **Action bar / options bar** — the paste → fakeify → copy buttons are on top; format, view and options sit in their own bar underneath. **Manual** and **About** are on the right (F1 opens the manual).
 - **Agent server** — start the web service for agents right from the app (see below) and watch every request in a live log.
 - Drag a file onto the window to load it. Your choices are remembered between sessions.
 - Shortcuts: `Ctrl+Shift+V` paste & fakeify · `Ctrl+Enter` fakeify again · `Ctrl+Shift+C` copy result.

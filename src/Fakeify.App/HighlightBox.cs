@@ -29,6 +29,9 @@ internal sealed class HighlightBox : RichTextBox
     /// <summary>Raised when the user (not the program) changes the text.</summary>
     public event EventHandler? UserEdited;
 
+    /// <summary>Raised after the user pastes text (keyboard or right-click menu).</summary>
+    public event EventHandler? Pasted;
+
     public HighlightBox()
     {
         DetectUrls = false;
@@ -127,6 +130,7 @@ internal sealed class HighlightBox : RichTextBox
         if (ReadOnly || !Clipboard.ContainsText()) return;
         SelectionBackColor = BackColor;
         SelectedText = Normalize(Clipboard.GetText());
+        Pasted?.Invoke(this, EventArgs.Empty);
     }
 
     private void CopyPlain()

@@ -17,6 +17,14 @@ public sealed class MainForm : Form
     /// <summary>Above this size, change highlighting is skipped to keep the app responsive.</summary>
     private const int MaxHighlightChars = 3_000_000;
 
+    /// <summary>Above this size, live fakeify while typing is paused (pasting still works).</summary>
+    private const int MaxLiveTypingChars = 500_000;
+
+    internal const string RepoUrl = "https://github.com/stumarti/Fakeify";
+    internal const string ManualUrl = RepoUrl + "/blob/main/docs/MANUAL.md";
+
+    private enum Trigger { Button, Paste, Typing }
+
     private static readonly string[] ViewNames = { "Side by side", "Real data only", "Fake data only" };
 
     private readonly HighlightBox _input;
@@ -29,6 +37,9 @@ public sealed class MainForm : Form
     private readonly CheckBox _highlight;
     private readonly CheckBox _consistent;
     private readonly CheckBox _autoCopy;
+    private readonly CheckBox _live;
+    private readonly System.Windows.Forms.Timer _liveTimer = new() { Interval = 400 };
+    private int _sessionSeed = Random.Shared.Next();
     private readonly Button _serverToggle;
     private readonly ToolStripStatusLabel _status;
     private readonly ToolStripStatusLabel _detected;
@@ -122,6 +133,10 @@ public sealed class MainForm : Form
         _consistent.CheckedChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
         _tips.SetToolTip(_consistent, "The same real value always becomes the same fake value, so IDs and emails still match across rows.");
 
+        _live = MakeCheck("Live fakeify", _settings.Live);
+        _tips.SetToolTip(_live, "Fakeify automatically when you paste into the real data side, and a moment after you stop typing.");
+        _live.CheckedChanged += (_, _) => { if (_live!.Checked && _input!.TextLength > 0) RunFakeify(trigger: Trigger.Button); };
+
         _autoCopy = MakeCheck("Auto-copy result", _settings.AutoCopy);
         _tips.SetToolTip(_autoCopy, "Put the fake data on the clipboard as soon as it is generated.");
 
@@ -131,7 +146,14 @@ public sealed class MainForm : Form
         _tips.SetToolTip(_serverToggle, "Run a local web service that agents call instead of live sites — they get real responses with fake values.");
 
         actions.Controls.AddRange(new Control[] { pasteFake, fake, copy, clear });
-        actionsRight.Controls.Add(_serverToggle);
+        var manual = MakeButton("Manual");
+        manual.Margin = new Padding(8, 0, 0, 0);
+        manual.Click += (_, _) => AboutForm.OpenUrl(ManualUrl);
+        _tips.SetToolTip(manual, "Open the user manual on GitHub (F1)");
+        var about = MakeButton("About");
+        about.Margin = new Padding(6, 0, 0, 0);
+        about.Click += (_, _) => { using var dlg = new AboutForm(); dlg.ShowDialog(this); };
+        actionsRight.Controls.AddRange(new Control[] { _serverToggle, manual, about });
         actionBar.Controls.Add(actions);
         actionBar.Controls.Add(actionsRight);
 
@@ -151,7 +173,7 @@ public sealed class MainForm : Form
             MakeDivider(),
             MakeLabel("View"), _view,
             MakeDivider(),
-            _highlight, _consistent, _autoCopy,
+            _live, _highlight, _consistent, _autoCopy,
         });
 
         var actionLine = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Border };
@@ -159,7 +181,18 @@ public sealed class MainForm : Form
 
         // ── Editors ───────────────────────────────────────────────
         _input = MakeEditor(mono, readOnly: false, RealHighlight);
-        _input.UserEdited += (_, _) => UpdateCounts();
+        _input.UserEdited += (_, _) => OnInputEdited();
+        _input.Pasted += (_, _) =>
+        {
+            if (!_live!.Checked) return;
+            _liveTimer.Stop();
+            RunFakeify(trigger: Trigger.Paste);
+        };
+        _liveTimer.Tick += (_, _) =>
+        {
+            _liveTimer.Stop();
+            if (_input!.TextLength > 0) RunFakeify(trigger: Trigger.Typing);
+        };
         _output = MakeEditor(mono, readOnly: true, FakeHighlight);
 
         _editors = new SplitContainer
@@ -205,7 +238,7 @@ public sealed class MainForm : Form
 
         // ── Status bar ───────────────────────────────────────────
         var statusStrip = new StatusStrip { BackColor = Color.White, SizingGrip = true };
-        _status = new ToolStripStatusLabel("Paste some data and press Paste & Fakeify.") { Spring = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted };
+        _status = new ToolStripStatusLabel("Paste or type data on the left — it's fakeified as you go. Or press Paste & Fakeify.") { Spring = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted };
         _detected = new ToolStripStatusLabel("") { ForeColor = AccentDark, Font = new Font(Font, FontStyle.Bold) };
         statusStrip.Items.AddRange(new ToolStripItem[] { _status, _detected });
 
@@ -251,13 +284,34 @@ public sealed class MainForm : Form
         RunFakeify();
     }
 
-    private void RunFakeify(int? seed = null)
+    private void OnInputEdited()
+    {
+        if (_live.Checked && _input.TextLength > 0 && _input.TextLength <= MaxLiveTypingChars)
+        {
+            // Wait until the user pauses typing.
+            _liveTimer.Stop();
+            _liveTimer.Start();
+        }
+        else if (_live.Checked && _input.TextLength == 0)
+        {
+            _output.SetContent("", null);
+            _detected.Text = "";
+        }
+        UpdateCounts();
+    }
+
+    private void RunFakeify(int? seed = null, Trigger trigger = Trigger.Button)
     {
         if (_input.TextLength == 0)
         {
-            SetStatus("Nothing to fakeify — paste or type some data on the left.", error: true);
+            if (trigger != Trigger.Typing) SetStatus("Nothing to fakeify — paste or type some data on the left.", error: true);
             return;
         }
+
+        // Typing keeps the same seed so values don't all jump around on every keystroke;
+        // a paste or a click on Fakeify rolls new values.
+        if (trigger != Trigger.Typing && seed == null) _sessionSeed = Random.Shared.Next();
+        seed ??= _sessionSeed;
 
         var format = _formats[Math.Max(0, _format.SelectedIndex)];
         var options = new FakeOptions { ConsistentValues = _consistent.Checked, Seed = seed };
@@ -276,17 +330,19 @@ public sealed class MainForm : Form
 
         _output.SetContent(result.Output, null);
         _detected.Text = FakeEngine.DisplayNames[result.Format] + (format == DataFormat.Auto ? " (detected)" : "");
-        int changes = ApplyHighlights(keepScroll: true, announce: false);
+        // While typing, only the fake side is re-coloured so the caret and undo history on the left are left alone.
+        int changes = ApplyHighlights(keepScroll: true, announce: false, includeInput: trigger != Trigger.Typing);
 
         string msg = $"Replaced {result.ReplacedCount:N0} value{(result.ReplacedCount == 1 ? "" : "s")}.";
         if (changes > 0) msg += $" {changes:N0} change{(changes == 1 ? "" : "s")} highlighted — F8 jumps to the next.";
-        if (_autoCopy.Checked && CopyOutput(showStatus: false)) msg += " Copied to clipboard.";
+        // Live updates while typing never overwrite the clipboard.
+        if (trigger != Trigger.Typing && _autoCopy.Checked && CopyOutput(showStatus: false)) msg += " Copied to clipboard.";
         if (result.Warning != null) msg += " " + result.Warning;
         SetStatus(msg, error: result.Warning != null);
     }
 
     /// <summary>Colour the changed values on both sides. Returns the number of highlighted changes.</summary>
-    private int ApplyHighlights(bool keepScroll, bool announce)
+    private int ApplyHighlights(bool keepScroll, bool announce, bool includeInput = true)
     {
         int line = _input.FirstVisibleLine;
         if (!_highlight.Checked || _input.TextLength == 0 || _output.TextLength == 0)
@@ -308,7 +364,7 @@ public sealed class MainForm : Form
         {
             string real = _input.Text, fake = _output.Text;
             var (realSpans, fakeSpans) = ChangeDiff.Compute(real, fake);
-            _input.SetContent(real, realSpans, keepScroll);
+            if (includeInput) _input.SetContent(real, realSpans, keepScroll);
             _output.SetContent(fake, fakeSpans, keepScroll: false);
             _output.ScrollToLine(line);
             _lastInputLine = _input.FirstVisibleLine;
@@ -412,6 +468,7 @@ public sealed class MainForm : Form
         else if (e.Control && e.Shift && e.KeyCode == Keys.V) { PasteAndFakeify(); e.SuppressKeyPress = true; }
         else if (e.Control && e.Shift && e.KeyCode == Keys.C) { CopyOutput(showStatus: true); e.SuppressKeyPress = true; }
         else if (e.Control && e.KeyCode is Keys.D1 or Keys.D2 or Keys.D3) { _view.SelectedIndex = e.KeyCode - Keys.D1; e.SuppressKeyPress = true; }
+        else if (e.KeyCode == Keys.F1) { AboutForm.OpenUrl(ManualUrl); e.SuppressKeyPress = true; }
         else if (e.KeyCode == Keys.F8)
         {
             var box = ActiveControl as HighlightBox ?? (_editors.Panel2Collapsed ? _input : _output);
@@ -465,6 +522,7 @@ public sealed class MainForm : Form
             return;
         }
         _scrollSync.Stop();
+        _liveTimer.Stop();
         base.OnFormClosing(e);
     }
 
@@ -474,6 +532,7 @@ public sealed class MainForm : Form
         _settings.Highlight = _highlight.Checked;
         _settings.Consistent = _consistent.Checked;
         _settings.AutoCopy = _autoCopy.Checked;
+        _settings.Live = _live.Checked;
         _settings.ServerPanelOpen = !_main.Panel2Collapsed;
         _settings.ServerPort = _server.Port;
         _settings.ServerApiKey = _server.ApiKey;
@@ -486,6 +545,7 @@ public sealed class MainForm : Form
 
     internal void LoadDemo()
     {
+        _liveTimer.Stop();
         _input.SetContent(DemoData, null);
         _autoCopy.Checked = false;   // don't touch the clipboard when rendering the README screenshot
         RunFakeify(seed: 7);

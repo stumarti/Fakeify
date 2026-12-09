@@ -9,6 +9,7 @@ internal sealed class AppSettings
     public bool Highlight { get; set; } = true;
     public bool Consistent { get; set; } = true;
     public bool AutoCopy { get; set; } = true;
+    public bool Live { get; set; } = true;
     public bool ServerPanelOpen { get; set; }
     public int ServerPort { get; set; } = 5577;
     public string ServerApiKey { get; set; } = "";

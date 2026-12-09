@@ -51,11 +51,24 @@ internal static class Screenshot
             Pump(800);
             Save(form, path);
 
+            string Sibling(string suffix) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileNameWithoutExtension(path) + suffix + ".png");
+            try
+            {
+                using var about = new AboutForm { StartPosition = FormStartPosition.Manual, Location = new Point(60, 60) };
+                about.Show(form);
+                Pump(500);
+                Save(about, Sibling("-about"));
+                about.Close();
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(path + ".error.txt", "About screenshot: " + ex);
+            }
+
             try
             {
                 CaptureServer(form);
-                string serverPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileNameWithoutExtension(path) + "-server.png");
-                Save(form, serverPath);
+                Save(form, Sibling("-server"));
             }
             catch (Exception ex)
             {
@@ -131,7 +144,7 @@ internal static class Screenshot
         }
     }
 
-    private static void Save(Form form, string path)
+    private static void Save(Control form, string path)
     {
         using var bmp = new Bitmap(form.Width, form.Height);
         using (var g = Graphics.FromImage(bmp))
