@@ -36,6 +36,10 @@ internal sealed class AppSettings
     public bool ServerAllowRemote { get; set; }
     public ServerOptions Server { get; set; } = new();
 
+    public bool AutoUpdateCheck { get; set; } = true;
+    public DateTime LastUpdateCheck { get; set; }
+    public string SkippedVersion { get; set; } = "";
+
     private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fakeify", "settings.json");
 
     public static AppSettings Load()

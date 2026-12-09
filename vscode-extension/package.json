@@ -76,6 +76,11 @@
           "default": null,
           "description": "Fixed seed for reproducible fake data. Leave empty for new values every time."
         },
+        "fakeify.checkForUpdates": {
+          "type": "boolean",
+          "default": true,
+          "description": "Once a day, tell me when a newer Fakeify release is published on GitHub."
+        },
         "fakeify.cliPath": {
           "type": "string",
           "default": "",

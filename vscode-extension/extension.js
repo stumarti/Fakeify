@@ -3,6 +3,7 @@ const vscode = require('vscode');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const https = require('https');
 
 // VS Code language id → fakeify format name. Anything else is auto-detected.
 const LANGUAGE_FORMATS = {
@@ -66,6 +67,8 @@ function activate(context) {
   });
 
   // Paste whatever is on the clipboard, fakeified.
+  checkForUpdate(context).catch(() => { /* offline or private repo: stay quiet */ });
+
   register('fakeify.pasteFake', async () => {
     const editor = vscode.window.activeTextEditor;
     if (!editor) throw new Error('Open an editor to paste into.');
@@ -154,6 +157,43 @@ function report(status, result, extra) {
 function guessLanguage(format) {
   return ({ Json: 'json', JsonLines: 'json', Xml: 'xml', Html: 'html', Csv: 'csv', Tsv: 'tsv', Yaml: 'yaml',
     KeyValue: 'ini', Sql: 'sql', MarkdownTable: 'markdown', Http: 'http' })[format] || 'plaintext';
+}
+
+// Once a day: is there a newer published release? Only shows a notice; installing is up to the user.
+async function checkForUpdate(context) {
+  if (!vscode.workspace.getConfiguration('fakeify').get('checkForUpdates')) return;
+  const last = context.globalState.get('fakeify.lastUpdateCheck', 0);
+  if (Date.now() - last < 20 * 60 * 60 * 1000) return;
+  await context.globalState.update('fakeify.lastUpdateCheck', Date.now());
+
+  const release = await new Promise((resolve, reject) => {
+    https.get('https://api.github.com/repos/stumarti/Fakeify/releases/latest',
+      { headers: { 'User-Agent': 'fakeify-vscode', Accept: 'application/vnd.github+json' }, timeout: 10000 }, res => {
+        if (res.statusCode !== 200) { res.resume(); return reject(new Error(String(res.statusCode))); }
+        let data = '';
+        res.on('data', d => { data += d; });
+        res.on('end', () => { try { resolve(JSON.parse(data)); } catch (e) { reject(e); } });
+      }).on('error', reject).on('timeout', function () { this.destroy(new Error('timeout')); });
+  });
+  if (!release || release.draft || release.prerelease) return;
+  const latest = String(release.tag_name || '').replace(/^v/i, '');
+  const current = context.extension.packageJSON.version;
+  if (!newer(latest, current) || context.globalState.get('fakeify.skippedVersion') === latest) return;
+
+  const pick = await vscode.window.showInformationMessage(
+    `Fakeify ${latest} is available (you have ${current}).`, 'Download', 'Skip this version');
+  if (pick === 'Download') vscode.env.openExternal(vscode.Uri.parse(release.html_url));
+  else if (pick === 'Skip this version') await context.globalState.update('fakeify.skippedVersion', latest);
+}
+
+function newer(a, b) {
+  const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (Number.isNaN(x) || Number.isNaN(y)) return false;
+    if (x !== y) return x > y;
+  }
+  return false;
 }
 
 function deactivate() {}

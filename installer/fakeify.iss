@@ -90,6 +90,8 @@ Filename: "{cmd}"; Parameters: "/C ""{code:VSCodeCmd}"" --install-extension ""{a
 Filename: "{code:PythonExe}"; Parameters: "{code:PythonArgs} -m pip install --user --upgrade --disable-pip-version-check ""{app}\extras\{#WheelFile}"""; \
   StatusMsg: "Installing the Python package…"; Flags: runhidden waituntilterminated; Components: python
 Filename: "{app}\Fakeify.exe"; Description: "Start Fakeify"; Flags: nowait postinstall skipifsilent
+; In-app updates run the installer with /SILENT /RESTARTAPP=1: reopen Fakeify afterwards.
+Filename: "{app}\Fakeify.exe"; Flags: nowait; Check: RestartAfterUpdate
 
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/C ""{code:VSCodeCmd}"" --uninstall-extension stumarti.fakeify"; Flags: runhidden; RunOnceId: "vscode"; Components: vscode
@@ -98,6 +100,11 @@ Filename: "{code:PythonExe}"; Parameters: "{code:PythonArgs} -m pip uninstall -y
 [Code]
 var
   VSCodePath, PythonPath, PythonExtraArgs: string;
+
+function RestartAfterUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:RESTARTAPP|0}') = '1';
+end;
 
 function EnvironmentKeyRoot: Integer;
 begin

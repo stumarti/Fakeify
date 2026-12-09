@@ -43,6 +43,7 @@
 - **Action bar / options bar** — the paste → fakeify → copy buttons are on top; format, view and options sit in their own bar underneath. **Manual** and **About** are on the right (F1 opens the manual).
 - **Agent server** — start the web service for agents right from the app (see below) and watch every request in a live log.
 - Drag a file onto the window to load it. Your choices are remembered between sessions.
+- **Updates itself** — checks GitHub once a day for a new published release and installs it in one click (verified against GitHub's SHA-256).
 - Shortcuts: `Ctrl+Shift+V` paste & fakeify · `Ctrl+Enter` fakeify again · `Ctrl+Shift+C` copy result.
 
 Two builds are attached to every release: `Fakeify.exe` runs on any 64-bit Windows 10/11 PC with nothing to install;

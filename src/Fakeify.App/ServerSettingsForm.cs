@@ -290,8 +290,12 @@ internal sealed class ServerSettingsForm : Form
 
     private Label Note(string text, int x, ref int y)
     {
-        var l = new Label { Text = text, AutoSize = false, Location = new Point(x, y), Size = new Size(540 - x, 48), ForeColor = Muted, Font = new Font(Font.FontFamily, 8.5F) };
-        y += 52;
+        var font = new Font(Font.FontFamily, 8.5F);
+        int width = 540 - x;
+        // Grow to fit the text so long notes are never cut off.
+        int height = TextRenderer.MeasureText(text, font, new Size(width, 0), TextFormatFlags.WordBreak).Height + 4;
+        var l = new Label { Text = text, AutoSize = false, Location = new Point(x, y), Size = new Size(width, height), ForeColor = Muted, Font = font };
+        y += height + 8;
         return l;
     }
 

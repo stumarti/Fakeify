@@ -6,6 +6,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        Updater.CleanUpAfterUpdate();
 
         // Used by the GitHub Actions build to capture the README screenshot:  Fakeify.exe --screenshot docs\screenshot.png
         int i = Array.IndexOf(args, "--screenshot");
