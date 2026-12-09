@@ -11,8 +11,8 @@ on:
     branches: [main]
     paths-ignore:
       - 'docs/screenshot*.png'
+  # Every pull request, whatever its base — stacked PRs get built and tested too.
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
