@@ -164,11 +164,11 @@ jobs:
           # Committing them to the PR branch would conflict with main's screenshot updates, so they go to
           # screenshots/pr-<number> instead, which nothing merges.
           $branch = "screenshots/pr-${{ github.event.pull_request.number }}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           New-Item -ItemType Directory -Force ../pr-shots | Out-Null
           Set-Location ../pr-shots
           git init -q -b $branch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           Copy-Item ../${{ github.event.repository.name }}/docs/screenshot*.png . -Force
           git add *.png
           git commit -q -m "Screenshots for PR #${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}"
