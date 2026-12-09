@@ -1,3 +1,4 @@
+#pragma warning disable CS8620 // nullable value type in the source-generated JSON dictionary
 using System.Text;
 using Fakeify.Cli;
 using System.Text.Json;
