@@ -153,6 +153,24 @@ jobs:
           path: docs/screenshot*.png
           if-no-files-found: ignore
 
+      - name: Commit screenshots to the pull request branch (so they can be reviewed)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "${{ github.head_ref }}"
+          git worktree add ../pr-shots "origin/${{ github.head_ref }}"
+          Copy-Item docs/screenshot*.png ../pr-shots/docs/ -Force
+          Set-Location ../pr-shots
+          git add docs/screenshot*.png
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Update screenshots [skip ci]"
+            git push origin "HEAD:${{ github.head_ref }}"
+          } else { Write-Host "Screenshots unchanged." }
+
       - name: Commit updated screenshot
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         continue-on-error: true
