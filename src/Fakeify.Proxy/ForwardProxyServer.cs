@@ -75,9 +75,21 @@ internal sealed class ForwardProxyServer
 
                 if (!Authorized(head))
                 {
-                    await conn.WriteResponseAsync(407, "Proxy Authentication Required",
-                        new[] { new KeyValuePair<string, string>("Proxy-Authenticate", "Basic realm=\"Fakeify\"") },
+                    // Many clients (.NET HttpClient, Windows tools) send the first request without proxy credentials and
+                    // retry after the 407. The body of that first request must be read and thrown away, otherwise it
+                    // would be parsed as the next request and the retried POST/PUT fails.
+                    bool keepOpen = true;
+                    if (head.Header("Expect")?.Equals("100-continue", StringComparison.OrdinalIgnoreCase) == true) keepOpen = false; // body not sent yet
+                    else
+                    {
+                        try { await conn.ReadBodyAsync(head, _settings.MaxBytes, _cts.Token); }
+                        catch (InvalidDataException) { keepOpen = false; }
+                    }
+                    var challenge = new List<KeyValuePair<string, string>> { new("Proxy-Authenticate", "Basic realm=\"Fakeify\"") };
+                    if (!keepOpen) challenge.Add(new("Connection", "close"));
+                    await conn.WriteResponseAsync(407, "Proxy Authentication Required", challenge,
                         "Fakeify needs the API key: use http://fakeify:<API key>@host:port as the proxy address.\n", head.Method == "HEAD", _cts.Token);
+                    if (!keepOpen) return;
                     continue;
                 }
 
@@ -305,18 +317,21 @@ internal sealed class ForwardProxyServer
 
         public async Task WriteResponseAsync(int status, string reason, IEnumerable<KeyValuePair<string, string>>? headers, string body, bool headOnly, CancellationToken ct)
         {
-            var bytes = Encoding.UTF8.GetBytes(body);
+            // 1xx, 204 and 304 responses never have a body (and no Content-Length / Content-Type).
+            bool noBody = status is 204 or 304 or < 200;
+            var bytes = noBody ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(body);
             var sb = new StringBuilder();
             sb.Append("HTTP/1.1 ").Append(status).Append(' ').Append(reason).Append("\r\n");
-            bool hasType = false;
+            bool hasType = noBody;
             foreach (var (k, v) in headers ?? Enumerable.Empty<KeyValuePair<string, string>>())
             {
                 if (k.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) || k.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase)) continue;
-                if (k.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) hasType = true;
+                if (k.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) { if (noBody) continue; hasType = true; }
                 sb.Append(k).Append(": ").Append(v.Replace("\r", "").Replace("\n", " ")).Append("\r\n");
             }
             if (!hasType) sb.Append("Content-Type: text/plain; charset=utf-8\r\n");
-            sb.Append("Content-Length: ").Append(bytes.Length).Append("\r\n\r\n");
+            if (!noBody) sb.Append("Content-Length: ").Append(bytes.Length).Append("\r\n");
+            sb.Append("\r\n");
             await _stream.WriteAsync(Encoding.UTF8.GetBytes(sb.ToString()), ct);
             if (!headOnly) await _stream.WriteAsync(bytes, ct);
             await _stream.FlushAsync(ct);

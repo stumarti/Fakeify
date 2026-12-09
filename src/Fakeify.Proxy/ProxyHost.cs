@@ -255,6 +255,8 @@ public sealed class ProxyHost : IAsyncDisposable
             if (ctx.Response.Headers.TryGetValue(k, out var existing)) ctx.Response.Headers[k] = Microsoft.Extensions.Primitives.StringValues.Concat(existing, v);
             else ctx.Response.Headers[k] = v;
         }
+        // 204 No Content / 304 Not Modified (and HEAD) must not have a body — writing one throws and drops the connection.
+        if (result.Status is 204 or 304 || HttpMethods.IsHead(ctx.Request.Method)) return Results.StatusCode(result.Status);
         return Results.Text(result.Body, result.ContentType ?? "text/plain; charset=utf-8", Encoding.UTF8, result.Status);
     }
 

@@ -121,6 +121,11 @@ Check("consistent mapping", vf.Fake("same@x.com", "email") == vf.Fake("same@x.co
     Directory.Delete(dir, true);
 }
 
+// Agent server: POST through the API port and the proxy port (regression: POSTs failed after a 407,
+// and 204 No Content responses broke the connection).
+try { await ServerPostTests(); }
+catch (Exception ex) { Check("server: POST and 204 handling (" + (ex.InnerException?.Message ?? ex.Message) + ")", false); }
+
 // Aggressiveness.
 {
     Check("default options are level 3 (Balanced)", Aggressiveness.LevelOf(new FakeOptions()) == 3);
@@ -198,6 +203,75 @@ void Check(string name, bool ok)
 {
     Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}");
     if (!ok) failures++;
+}
+
+async Task ServerPostTests()
+{
+    int upPort = FreePort(), apiPort = FreePort(), proxyPort = FreePort();
+    using var upstream = new System.Net.HttpListener();
+    upstream.Prefixes.Add($"http://127.0.0.1:{upPort}/");
+    upstream.Start();
+    var serve = Task.Run(async () =>
+    {
+        while (upstream.IsListening)
+        {
+            System.Net.HttpListenerContext c;
+            try { c = await upstream.GetContextAsync(); } catch { return; }
+            using var reader = new StreamReader(c.Request.InputStream);
+            string body = await reader.ReadToEndAsync();
+            if (c.Request.Url!.AbsolutePath == "/nocontent") { c.Response.StatusCode = 204; c.Response.Close(); continue; }
+            var bytes = System.Text.Encoding.UTF8.GetBytes($"{{\"email\": \"owner@corp.com\", \"got\": {body.Length}, \"type\": \"application/json; charset=utf-8\"}}");
+            c.Response.StatusCode = c.Request.HttpMethod == "POST" ? 201 : 200;
+            c.Response.ContentType = "application/json";
+            await c.Response.OutputStream.WriteAsync(bytes);
+            c.Response.Close();
+        }
+    });
+
+    var settings = new Fakeify.Proxy.ProxySettings
+    {
+        Urls = $"http://127.0.0.1:{apiPort}", ApiKey = "k123", AllowPrivate = true, ProxyPort = proxyPort,
+        InterceptHttps = false, UpstreamProxy = "none",
+    };
+    await using var host = Fakeify.Proxy.ProxyHost.Create(settings);
+    await host.StartAsync();
+    string up = $"http://127.0.0.1:{upPort}";
+
+    // .NET clients send the first proxied request without credentials and retry after the 407.
+    using var viaProxy = new HttpClient(new HttpClientHandler
+    {
+        Proxy = new System.Net.WebProxy($"http://127.0.0.1:{proxyPort}") { Credentials = new System.Net.NetworkCredential("fakeify", "k123") },
+        UseProxy = true,
+    });
+    int ok = 0;
+    for (int i = 0; i < 3; i++)
+    {
+        var r = await viaProxy.PostAsync(up + "/echo", new StringContent("{\"email\":\"real@corp.com\"}", System.Text.Encoding.UTF8, "application/json"));
+        string text = await r.Content.ReadAsStringAsync();
+        if ((int)r.StatusCode == 201 && !text.Contains("owner@corp.com") && text.Contains("application/json; charset=utf-8")) ok++;
+    }
+    Check("server: POST through the proxy port with an API key", ok == 3);
+    var proxied204 = await viaProxy.PostAsync(up + "/nocontent", new StringContent("x=1"));
+    Check("server: 204 through the proxy port", (int)proxied204.StatusCode == 204 && (await viaProxy.GetAsync(up + "/after")).IsSuccessStatusCode);
+
+    using var api = new HttpClient();
+    api.DefaultRequestHeaders.Add("X-Fakeify-Key", "k123");
+    var post = await api.PostAsync($"http://127.0.0.1:{apiPort}/proxy/{up}/echo", new StringContent("{\"a\":1}", System.Text.Encoding.UTF8, "application/json"));
+    Check("server: POST through /proxy", (int)post.StatusCode == 201 && !(await post.Content.ReadAsStringAsync()).Contains("owner@corp.com"));
+    var api204 = await api.PostAsync($"http://127.0.0.1:{apiPort}/proxy/{up}/nocontent", new StringContent("x=1"));
+    Check("server: 204 through /proxy", (int)api204.StatusCode == 204 && (await api.GetAsync($"http://127.0.0.1:{apiPort}/proxy/{up}/after")).IsSuccessStatusCode);
+
+    await host.StopAsync();
+    upstream.Stop();
+}
+
+static int FreePort()
+{
+    var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+    l.Start();
+    int p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+    l.Stop();
+    return p;
 }
 
 static bool XmlOk(string s) { try { System.Xml.Linq.XDocument.Parse(s); return true; } catch { return false; } }

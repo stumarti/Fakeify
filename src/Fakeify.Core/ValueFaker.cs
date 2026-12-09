@@ -224,6 +224,8 @@ public sealed class ValueFaker
     private string FakeString(string v, string hint)
     {
         // 1. Value-shape detection (strong signals first).
+        // Technical values that carry no personal data stay as they are: MIME types, charsets.
+        if (RxMime.IsMatch(v)) return v;
         if (RxUuid.IsMatch(v)) return FakeUuid(v);
         if (RxEmail.IsMatch(v)) return FakeEmail(v);
         if (RxUrl.IsMatch(v)) return FakeUrl(v);
@@ -838,6 +840,7 @@ public sealed class ValueFaker
     private const string Currencies = "USD|EUR|GBP|JPY|CAD|AUD|CHF|CNY|INR|NZD|SEK|NOK|DKK|PLN|MXN|BRL|ZAR|SGD|HKD|KRW";
     private static readonly Regex RxMoney = new(@"^(?:[$€£¥₹₩]|(?:" + Currencies + @")\s?)\s?-?\d[\d.,'\s]*$|^-?\d[\d.,'\s]*\s?(?:[$€£¥₹₩]|" + Currencies + ")$", RegexOptions.Compiled);
     private static readonly Regex RxJwt = new(@"^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}$", RegexOptions.Compiled);
+    private static readonly Regex RxMime = new(@"^(?:application|text|image|audio|video|multipart|font|message|model)/[a-z0-9.+\-]+(?:\s*;\s*[a-z\-]+=[""a-z0-9.\-]+[""]?)*$|^charset=[a-z0-9\-]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex RxHex = new(@"^[0-9a-fA-F]+$", RegexOptions.Compiled);
     private static readonly Regex RxTokenish = new(@"^[A-Za-z0-9+/=_\-]+$", RegexOptions.Compiled);
 }
