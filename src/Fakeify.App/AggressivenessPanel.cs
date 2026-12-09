@@ -35,7 +35,7 @@ internal sealed class AggressivenessButton : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         Cursor = Cursors.Hand;
-        Size = new Size(210, 26);
+        Size = new Size(150, 26);
         TabStop = true;
     }
 
@@ -81,8 +81,6 @@ internal sealed class AggressivenessButton : Control
         x += (int)(6 * scale);
         using var bold = new Font(Font, FontStyle.Bold);
         TextRenderer.DrawText(g, name, bold, new Point(x, (Height - bold.Height) / 2), LevelColors.Text);
-        x += TextRenderer.MeasureText(name, bold).Width;
-        TextRenderer.DrawText(g, "aggressiveness", Font, new Point(x, (Height - Font.Height) / 2), LevelColors.Muted);
         TextRenderer.DrawText(g, "▾", Font, new Point(Width - (int)(18 * scale), (Height - Font.Height) / 2), LevelColors.Muted);
     }
 

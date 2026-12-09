@@ -177,7 +177,7 @@ public sealed class MainForm : Form
             MakeDivider(),
             MakeLabel("View"), _view,
             MakeDivider(),
-            _aggressiveness,
+            MakeLabel("Aggressiveness"), _aggressiveness,
             MakeDivider(),
             _live, _highlight, _autoCopy,
         });
