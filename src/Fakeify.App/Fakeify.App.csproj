@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Fakeify.Core\Fakeify.Core.csproj" />
+    <ProjectReference Include="..\Fakeify.Proxy\Fakeify.Proxy.csproj" />
   </ItemGroup>
 
 </Project>

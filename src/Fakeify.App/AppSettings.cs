@@ -1,0 +1,45 @@
+using System.Text.Json;
+
+namespace Fakeify.App;
+
+/// <summary>Remembered choices, stored in %APPDATA%\Fakeify\settings.json.</summary>
+internal sealed class AppSettings
+{
+    public int View { get; set; }
+    public bool Highlight { get; set; } = true;
+    public bool Consistent { get; set; } = true;
+    public bool AutoCopy { get; set; } = true;
+    public bool ServerPanelOpen { get; set; }
+    public int ServerPort { get; set; } = 5577;
+    public string ServerApiKey { get; set; } = "";
+    public bool ServerAllowPrivate { get; set; }
+    public bool ServerAllowRemote { get; set; }
+
+    private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fakeify", "settings.json");
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath)) return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+        }
+        catch
+        {
+            // Corrupt or unreadable settings: start fresh.
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            // Not being able to save preferences is not worth bothering the user about.
+        }
+    }
+}

@@ -4,6 +4,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 COPY src/Fakeify.Core/ src/Fakeify.Core/
+COPY src/Fakeify.Proxy/ src/Fakeify.Proxy/
 COPY src/Fakeify.Server/ src/Fakeify.Server/
 RUN dotnet publish src/Fakeify.Server/Fakeify.Server.csproj -c Release -o /app
 

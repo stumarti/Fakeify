@@ -4,14 +4,14 @@ using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
 
-namespace Fakeify.Server;
+namespace Fakeify.Proxy;
 
 [JsonSerializable(typeof(Dictionary<string, object?>))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(int))]
-internal partial class ServerJson : JsonSerializerContext;
+internal partial class ProxyJson : JsonSerializerContext;
 
-internal sealed class Settings
+public sealed class ProxySettings
 {
     public string Urls { get; init; } = "http://127.0.0.1:5577";
     public string? ApiKey { get; init; }
@@ -25,7 +25,7 @@ internal sealed class Settings
             p.StartsWith("*.") ? host.EndsWith(p[1..], StringComparison.OrdinalIgnoreCase) || host.Equals(p[2..], StringComparison.OrdinalIgnoreCase)
                                : host.Equals(p, StringComparison.OrdinalIgnoreCase));
 
-    public static Settings Load(string[] args)
+    public static ProxySettings Load(string[] args)
     {
         string? Get(string name)
         {
@@ -36,7 +36,7 @@ internal sealed class Settings
             return Environment.GetEnvironmentVariable("FAKEIFY_" + name);
         }
         string? port = Get("PORT");
-        return new Settings
+        return new ProxySettings
         {
             Urls = Get("URLS") ?? (port != null ? $"http://127.0.0.1:{port}" : "http://127.0.0.1:5577"),
             ApiKey = Get("API_KEY"),
@@ -48,7 +48,7 @@ internal sealed class Settings
     }
 }
 
-internal static class Net
+internal static class ProxyNet
 {
     private static readonly HashSet<string> HopByHop = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -117,7 +117,7 @@ internal static class Net
     }
 }
 
-internal static class Help
+internal static class ProxyHelp
 {
     public static string Text(HttpRequest r)
     {

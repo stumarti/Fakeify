@@ -86,6 +86,27 @@ Check("bool stays bool", vf.Fake("true") is "true" or "false");
 Check("null kept", vf.Fake("null") == "null");
 Check("consistent mapping", vf.Fake("same@x.com", "email") == vf.Fake("same@x.com", "email"));
 
+// Change highlighting.
+{
+    string before = "{\n  \"id\": 1042,\n  \"email\": \"sarah.connor@cyberdyne.com\",\n  \"status\": \"active\"\n}";
+    string after = "{\n  \"id\": 7115,\n  \"email\": \"mia.ward@fakemail.dev\",\n  \"status\": \"active\"\n}";
+    var (sa, sb) = ChangeDiff.Compute(before, after);
+    var hiA = sa.Select(s => before.Substring(s.Start, s.Length)).ToList();
+    var hiB = sb.Select(s => after.Substring(s.Start, s.Length)).ToList();
+    if (verbose) Console.WriteLine("highlights: " + string.Join(" | ", hiA) + "  →  " + string.Join(" | ", hiB));
+    Check("diff highlights whole values", hiA.SequenceEqual(new[] { "1042", "sarah.connor@cyberdyne.com" }) && hiB.SequenceEqual(new[] { "7115", "mia.ward@fakemail.dev" }));
+    Check("diff ignores keys and unchanged values", !hiA.Any(h => h.Contains("email") || h.Contains("active")));
+
+    string realCsv = File.ReadAllText(Path.Combine(samples, "employees.csv")).Replace("\r\n", "\n");
+    var fakeCsv = FakeEngine.Fakeify(realCsv, DataFormat.Auto, new FakeOptions { Seed = 1 }).Output;
+    var (ca, cb) = ChangeDiff.Compute(realCsv, fakeCsv);
+    Check("diff finds a highlight for every changed CSV cell", ca.Count >= 20 && cb.Count >= 20 && ca.All(s => s.End <= realCsv.Length) && cb.All(s => s.End <= fakeCsv.Length));
+    Check("diff leaves the CSV header alone", ca.All(s => s.Start > realCsv.IndexOf('\n')));
+
+    var (la, lb) = ChangeDiff.Compute("a\nb\nc", "a\nx\ny\nc");
+    Check("diff handles inserted lines", la.Count == 1 && lb.Count == 2);
+}
+
 Console.WriteLine(failures == 0 ? "\nAll tests passed." : $"\n{failures} test(s) failed.");
 return failures == 0 ? 0 : 1;
 

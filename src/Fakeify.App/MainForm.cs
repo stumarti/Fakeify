@@ -1,5 +1,5 @@
-using System.Text.RegularExpressions;
 using Fakeify.Core;
+using Fakeify.Proxy;
 
 namespace Fakeify.App;
 
@@ -10,25 +10,48 @@ public sealed class MainForm : Form
     private static readonly Color Surface = Color.FromArgb(248, 247, 252);
     private static readonly Color Border = Color.FromArgb(226, 224, 236);
     private static readonly Color Muted = Color.FromArgb(100, 98, 115);
+    private static readonly Color RealHighlight = Color.FromArgb(255, 214, 214);
+    private static readonly Color FakeHighlight = Color.FromArgb(196, 241, 210);
 
-    private readonly TextBox _input;
-    private readonly TextBox _output;
+    /// <summary>Above this size, change highlighting is skipped to keep the app responsive.</summary>
+    private const int MaxHighlightChars = 3_000_000;
+
+    private static readonly string[] ViewNames = { "Side by side", "Real data only", "Fake data only" };
+
+    private readonly HighlightBox _input;
+    private readonly HighlightBox _output;
+    private readonly SplitContainer _editors;
+    private readonly SplitContainer _main;
+    private readonly ServerPanel _server;
     private readonly ComboBox _format;
+    private readonly ComboBox _view;
+    private readonly CheckBox _highlight;
     private readonly CheckBox _consistent;
     private readonly CheckBox _autoCopy;
+    private readonly Button _serverToggle;
     private readonly ToolStripStatusLabel _status;
     private readonly ToolStripStatusLabel _detected;
     private readonly ToolTip _tips = new();
+    private readonly System.Windows.Forms.Timer _scrollSync = new() { Interval = 80 };
     private readonly List<DataFormat> _formats = FakeEngine.DisplayNames.Keys.ToList();
+    private readonly bool _demo;
+    private readonly AppSettings _settings;
+    private int _lastInputLine, _lastOutputLine;
+    private bool _closing;
 
-    public MainForm()
+    public MainForm() : this(demo: false) { }
+
+    internal MainForm(bool demo)
     {
+        _demo = demo;
+        _settings = demo ? new AppSettings() : AppSettings.Load();
+
         Text = "Fakeify — real data in, fake data out";
         Icon = LoadIcon();
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
-        Size = new Size(1180, 720);
-        MinimumSize = new Size(760, 420);
+        Size = new Size(1220, 780);
+        MinimumSize = new Size(820, 480);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Surface;
         Font = new Font("Segoe UI", 9.75F);
@@ -60,31 +83,58 @@ public sealed class MainForm : Form
         _tips.SetToolTip(copy, "Copy the fake data to the clipboard (Ctrl+Shift+C)");
 
         var clear = MakeButton("Clear");
-        clear.Click += (_, _) => { _input!.Clear(); _output!.Clear(); SetStatus("Cleared."); _detected!.Text = ""; };
+        clear.Click += (_, _) =>
+        {
+            _input!.SetContent("", null);
+            _output!.SetContent("", null);
+            _detected!.Text = "";
+            SetStatus("Cleared.");
+        };
 
-        var fmtLabel = new Label { Text = "Format", AutoSize = true, ForeColor = Muted, Margin = new Padding(16, 9, 4, 0) };
-        _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Margin = new Padding(0, 5, 8, 0), FlatStyle = FlatStyle.System };
+        _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Margin = new Padding(0, 5, 6, 0) };
         foreach (var f in _formats) _format.Items.Add(FakeEngine.DisplayNames[f]);
         _format.SelectedIndex = 0;
         _format.SelectedIndexChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
 
-        _consistent = new CheckBox { Text = "Consistent values", Checked = true, AutoSize = true, Margin = new Padding(8, 8, 4, 0) };
-        _tips.SetToolTip(_consistent, "The same real value always becomes the same fake value, so IDs and emails still match across rows.");
-        _consistent.CheckedChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
+        _view = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 5, 6, 0) };
+        _view.Items.AddRange(ViewNames);
+        _view.SelectedIndex = Math.Clamp(_settings.View, 0, ViewNames.Length - 1);
+        _view.SelectedIndexChanged += (_, _) => ApplyView();
+        _tips.SetToolTip(_view, "Show both sides, or just the real or just the fake data (Ctrl+1 / Ctrl+2 / Ctrl+3)");
 
-        _autoCopy = new CheckBox { Text = "Auto-copy result", Checked = true, AutoSize = true, Margin = new Padding(8, 8, 4, 0) };
+        _highlight = MakeCheck("Highlight changes", _settings.Highlight);
+        _highlight.CheckedChanged += (_, _) => ApplyHighlights(keepScroll: true, announce: true);
+        _tips.SetToolTip(_highlight, "Colour every value that was replaced: red on the real side, green on the fake side. F8 / Shift+F8 jump between changes.");
+
+        _consistent = MakeCheck("Consistent values", _settings.Consistent);
+        _consistent.CheckedChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
+        _tips.SetToolTip(_consistent, "The same real value always becomes the same fake value, so IDs and emails still match across rows.");
+
+        _autoCopy = MakeCheck("Auto-copy result", _settings.AutoCopy);
         _tips.SetToolTip(_autoCopy, "Put the fake data on the clipboard as soon as it is generated.");
 
-        toolbar.Controls.AddRange(new Control[] { pasteFake, fake, copy, clear, fmtLabel, _format, _consistent, _autoCopy });
+        _serverToggle = MakeButton("Agent server");
+        _serverToggle.Margin = new Padding(12, 0, 6, 0);
+        _serverToggle.Click += (_, _) => SetServerPanel(_main!.Panel2Collapsed);
+        _tips.SetToolTip(_serverToggle, "Run a local web service that agents call instead of live sites — they get real responses with fake values.");
+
+        toolbar.Controls.AddRange(new Control[]
+        {
+            pasteFake, fake, copy, clear,
+            MakeLabel("Format"), _format,
+            MakeLabel("View"), _view,
+            _highlight, _consistent, _autoCopy,
+            _serverToggle,
+        });
 
         var toolbarLine = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Border };
 
         // ── Editors ───────────────────────────────────────────────
-        _input = MakeEditor(mono, readOnly: false);
-        _input.TextChanged += (_, _) => UpdateCounts();
-        _output = MakeEditor(mono, readOnly: true);
+        _input = MakeEditor(mono, readOnly: false, RealHighlight);
+        _input.UserEdited += (_, _) => UpdateCounts();
+        _output = MakeEditor(mono, readOnly: true, FakeHighlight);
 
-        var split = new SplitContainer
+        _editors = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
@@ -92,10 +142,38 @@ public sealed class MainForm : Form
             BackColor = Surface,
             Padding = new Padding(10, 8, 10, 8),
         };
-        split.Panel1.Controls.Add(WrapEditor(_input, "REAL DATA", "Paste JSON, CSV, XML, YAML, SQL, HTML, logs… or drop a file here"));
-        split.Panel2.Controls.Add(WrapEditor(_output, "FAKE DATA", "Same structure and types — safe to share with AI agents"));
-        Load += (_, _) => split.SplitterDistance = split.Width / 2 - 4;
-        Resize += (_, _) => { if (split.Width > 100) split.SplitterDistance = Math.Max(100, split.Width / 2 - 4); };
+        _editors.Panel1.Controls.Add(WrapEditor(_input, "REAL DATA", "Paste JSON, CSV, XML, YAML, SQL, HTML, logs… or drop a file here", " replaced ", RealHighlight));
+        _editors.Panel2.Controls.Add(WrapEditor(_output, "FAKE DATA", "Same structure and types — safe to share with AI agents", " fake value ", FakeHighlight));
+
+        // ── Server panel (bottom, hidden until opened) ───────────
+        _server = new ServerPanel(AccentDark, Border, Muted)
+        {
+            Dock = DockStyle.Fill,
+            Port = _settings.ServerPort,
+            ApiKey = _settings.ServerApiKey,
+            AllowPrivate = _settings.ServerAllowPrivate,
+            AllowRemote = _settings.ServerAllowRemote,
+        };
+        _server.EntrySelected += ShowServerEntry;
+        _server.StatusMessage += (msg, error) => SetStatus(msg, error);
+        _server.RunningChanged += running =>
+        {
+            _serverToggle.Text = running ? "Agent server ●" : "Agent server";
+            _serverToggle.ForeColor = running ? Color.FromArgb(22, 163, 74) : Color.FromArgb(40, 38, 52);
+        };
+
+        _main = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = 6,
+            BackColor = Border,
+            Panel2Collapsed = true,
+            FixedPanel = FixedPanel.Panel2,
+        };
+        _main.Panel1.BackColor = Surface;
+        _main.Panel1.Controls.Add(_editors);
+        _main.Panel2.Controls.Add(_server);
 
         // ── Status bar ───────────────────────────────────────────
         var statusStrip = new StatusStrip { BackColor = Color.White, SizingGrip = true };
@@ -103,24 +181,34 @@ public sealed class MainForm : Form
         _detected = new ToolStripStatusLabel("") { ForeColor = AccentDark, Font = new Font(Font, FontStyle.Bold) };
         statusStrip.Items.AddRange(new ToolStripItem[] { _status, _detected });
 
-        Controls.Add(split);
+        Controls.Add(_main);
         Controls.Add(toolbarLine);
         Controls.Add(toolbar);
         Controls.Add(statusStrip);
 
-        // ── Drag & drop a file onto the window ───────────────────
+        // ── Behaviour ─────────────────────────────────────────────
         AllowDrop = true;
         _input.AllowDrop = true;
         DragEnter += OnDragEnter;
         DragDrop += OnDragDrop;
         _input.DragEnter += OnDragEnter;
         _input.DragDrop += OnDragDrop;
-
         KeyDown += OnKeyDown;
+
+        _scrollSync.Tick += (_, _) => SyncScroll();
+        _scrollSync.Start();
+
+        Load += (_, _) =>
+        {
+            CenterSplitter();
+            ApplyView();
+            if (_settings.ServerPanelOpen) SetServerPanel(true);
+        };
+        Resize += (_, _) => CenterSplitter();
         Shown += (_, _) => { _input.Select(0, 0); _input.Focus(); };
     }
 
-    // ───────────────────────────── actions ─────────────────────────────
+    // ───────────────────────────── fakeify ─────────────────────────────
 
     private void PasteAndFakeify()
     {
@@ -129,7 +217,7 @@ public sealed class MainForm : Form
             SetStatus("The clipboard doesn't contain any text.", error: true);
             return;
         }
-        _input.Text = NormalizeNewlines(Clipboard.GetText());
+        _input.SetContent(Clipboard.GetText(), null);
         RunFakeify();
     }
 
@@ -156,15 +244,49 @@ public sealed class MainForm : Form
         }
         finally { Cursor = Cursors.Default; }
 
-        _output.Text = NormalizeNewlines(result.Output);
-        _input.Select(0, 0);
-        _output.Select(0, 0);
+        _output.SetContent(result.Output, null);
         _detected.Text = FakeEngine.DisplayNames[result.Format] + (format == DataFormat.Auto ? " (detected)" : "");
+        int changes = ApplyHighlights(keepScroll: true, announce: false);
 
         string msg = $"Replaced {result.ReplacedCount:N0} value{(result.ReplacedCount == 1 ? "" : "s")}.";
+        if (changes > 0) msg += $" {changes:N0} change{(changes == 1 ? "" : "s")} highlighted — F8 jumps to the next.";
         if (_autoCopy.Checked && CopyOutput(showStatus: false)) msg += " Copied to clipboard.";
         if (result.Warning != null) msg += " " + result.Warning;
         SetStatus(msg, error: result.Warning != null);
+    }
+
+    /// <summary>Colour the changed values on both sides. Returns the number of highlighted changes.</summary>
+    private int ApplyHighlights(bool keepScroll, bool announce)
+    {
+        int line = _input.FirstVisibleLine;
+        if (!_highlight.Checked || _input.TextLength == 0 || _output.TextLength == 0)
+        {
+            _input.SetContent(_input.Text, null, keepScroll);
+            _output.SetContent(_output.Text, null, keepScroll);
+            if (announce) SetStatus(_highlight.Checked ? "Nothing to compare yet." : "Highlighting off.");
+            return 0;
+        }
+        if (_input.TextLength + _output.TextLength > MaxHighlightChars)
+        {
+            _input.SetContent(_input.Text, null, keepScroll);
+            if (announce) SetStatus("That's too much text to highlight quickly — highlighting skipped.", error: true);
+            return 0;
+        }
+
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            string real = _input.Text, fake = _output.Text;
+            var (realSpans, fakeSpans) = ChangeDiff.Compute(real, fake);
+            _input.SetContent(real, realSpans, keepScroll);
+            _output.SetContent(fake, fakeSpans, keepScroll: false);
+            _output.ScrollToLine(line);
+            _lastInputLine = _input.FirstVisibleLine;
+            _lastOutputLine = _output.FirstVisibleLine;
+            if (announce) SetStatus($"{fakeSpans.Count:N0} changes highlighted — F8 / Shift+F8 jump between them.");
+            return fakeSpans.Count;
+        }
+        finally { Cursor = Cursors.Default; }
     }
 
     private bool CopyOutput(bool showStatus)
@@ -174,11 +296,12 @@ public sealed class MainForm : Form
             if (showStatus) SetStatus("Nothing to copy yet.", error: true);
             return false;
         }
+        string text = _output.Text.Replace("\n", "\r\n");
         for (int attempt = 0; attempt < 5; attempt++)
         {
             try
             {
-                Clipboard.SetText(_output.Text);
+                Clipboard.SetText(text);
                 if (showStatus) SetStatus("Fake data copied to clipboard.");
                 return true;
             }
@@ -191,20 +314,79 @@ public sealed class MainForm : Form
         return false;
     }
 
-    internal void LoadDemo()
+    // ───────────────────────────── server ─────────────────────────────
+
+    private void SetServerPanel(bool open)
     {
-        _input.Text = NormalizeNewlines(DemoData);
-        _autoCopy.Checked = false;   // don't touch the clipboard when rendering the README screenshot
-        RunFakeify(seed: 7);
-        _autoCopy.Checked = true;
+        _main.Panel2Collapsed = !open;
+        if (open)
+        {
+            int height = Math.Min(260, Math.Max(180, _main.Height / 3));
+            _main.SplitterDistance = Math.Max(150, _main.Height - height - _main.SplitterWidth);
+        }
     }
+
+    private void ShowServerEntry(ProxyLogEntry entry)
+    {
+        _input.SetContent(entry.OriginalBody ?? "", null);
+        _output.SetContent(entry.FakeBody ?? "", null);
+        int changes = ApplyHighlights(keepScroll: false, announce: false);
+        string host = Uri.TryCreate(entry.Url, UriKind.Absolute, out var u) ? u.Host : entry.Url;
+        _detected.Text = (entry.Format ?? "") + " · " + host;
+        SetStatus($"Showing {entry.Method} {entry.Url} — {entry.Replaced:N0} values faked" + (changes > 0 ? $", {changes:N0} highlighted." : "."));
+    }
+
+    // ───────────────────────────── view ─────────────────────────────
+
+    private void ApplyView()
+    {
+        switch (_view.SelectedIndex)
+        {
+            case 1: _editors.Panel2Collapsed = true; _editors.Panel1Collapsed = false; break;
+            case 2: _editors.Panel1Collapsed = true; _editors.Panel2Collapsed = false; break;
+            default: _editors.Panel1Collapsed = false; _editors.Panel2Collapsed = false; CenterSplitter(); break;
+        }
+    }
+
+    private void CenterSplitter()
+    {
+        if (_editors.Panel1Collapsed || _editors.Panel2Collapsed) return;
+        if (_editors.Width > 200) _editors.SplitterDistance = Math.Max(100, _editors.Width / 2 - _editors.SplitterWidth / 2);
+    }
+
+    /// <summary>Keep both sides on the same line when viewing side by side.</summary>
+    private void SyncScroll()
+    {
+        if (_editors.Panel1Collapsed || _editors.Panel2Collapsed || _input.TextLength == 0 || _output.TextLength == 0) return;
+        int li = _input.FirstVisibleLine, lo = _output.FirstVisibleLine;
+        if (li != _lastInputLine)
+        {
+            _output.ScrollToLine(li);
+            _lastInputLine = li;
+            _lastOutputLine = _output.FirstVisibleLine;
+        }
+        else if (lo != _lastOutputLine)
+        {
+            _input.ScrollToLine(lo);
+            _lastOutputLine = lo;
+            _lastInputLine = _input.FirstVisibleLine;
+        }
+    }
+
+    // ───────────────────────────── input ─────────────────────────────
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Control && e.KeyCode == Keys.Enter) { RunFakeify(); e.SuppressKeyPress = true; }
         else if (e.Control && e.Shift && e.KeyCode == Keys.V) { PasteAndFakeify(); e.SuppressKeyPress = true; }
         else if (e.Control && e.Shift && e.KeyCode == Keys.C) { CopyOutput(showStatus: true); e.SuppressKeyPress = true; }
-        else if (e.Control && e.KeyCode == Keys.A && ActiveControl is TextBox tb) { tb.SelectAll(); e.SuppressKeyPress = true; }
+        else if (e.Control && e.KeyCode is Keys.D1 or Keys.D2 or Keys.D3) { _view.SelectedIndex = e.KeyCode - Keys.D1; e.SuppressKeyPress = true; }
+        else if (e.KeyCode == Keys.F8)
+        {
+            var box = ActiveControl as HighlightBox ?? (_editors.Panel2Collapsed ? _input : _output);
+            if (!box.GoToChange(forward: !e.Shift)) SetStatus("No highlighted changes to jump to.");
+            e.SuppressKeyPress = true;
+        }
     }
 
     private void OnDragEnter(object? sender, DragEventArgs e)
@@ -225,12 +407,12 @@ public sealed class MainForm : Form
                     SetStatus("That file is over 20 MB — Fakeify is meant for samples. Paste a smaller excerpt.", error: true);
                     return;
                 }
-                _input.Text = NormalizeNewlines(File.ReadAllText(files[0]));
+                _input.SetContent(File.ReadAllText(files[0]), null);
                 SetStatus($"Loaded {info.Name}.");
             }
             else if (e.Data?.GetData(DataFormats.UnicodeText) is string text)
             {
-                _input.Text = NormalizeNewlines(text);
+                _input.SetContent(text, null);
             }
             RunFakeify();
         }
@@ -239,6 +421,49 @@ public sealed class MainForm : Form
             SetStatus("Couldn't read that file: " + ex.Message, error: true);
         }
     }
+
+    protected override async void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (!_demo && !_closing) SaveSettings();
+        if (_server.IsRunning && !_closing)
+        {
+            e.Cancel = true;
+            _closing = true;
+            await _server.StopAsync();
+            Close();
+            return;
+        }
+        _scrollSync.Stop();
+        base.OnFormClosing(e);
+    }
+
+    private void SaveSettings()
+    {
+        _settings.View = _view.SelectedIndex;
+        _settings.Highlight = _highlight.Checked;
+        _settings.Consistent = _consistent.Checked;
+        _settings.AutoCopy = _autoCopy.Checked;
+        _settings.ServerPanelOpen = !_main.Panel2Collapsed;
+        _settings.ServerPort = _server.Port;
+        _settings.ServerApiKey = _server.ApiKey;
+        _settings.ServerAllowPrivate = _server.AllowPrivate;
+        _settings.ServerAllowRemote = _server.AllowRemote;
+        _settings.Save();
+    }
+
+    // ───────────────────────────── demo (README screenshots) ─────────────────────────────
+
+    internal void LoadDemo()
+    {
+        _input.SetContent(DemoData, null);
+        _autoCopy.Checked = false;   // don't touch the clipboard when rendering the README screenshot
+        RunFakeify(seed: 7);
+        _autoCopy.Checked = true;
+    }
+
+    internal ServerPanel Server => _server;
+
+    internal void OpenServerPanel() => SetServerPanel(true);
 
     // ───────────────────────────── UI helpers ─────────────────────────────
 
@@ -255,8 +480,6 @@ public sealed class MainForm : Form
         _status.Text = text;
         _status.ForeColor = error ? Color.FromArgb(185, 28, 28) : Muted;
     }
-
-    private static string NormalizeNewlines(string s) => Regex.Replace(s, @"\r\n|\r|\n", "\r\n");
 
     private Button MakeButton(string text, bool primary = false)
     {
@@ -280,32 +503,43 @@ public sealed class MainForm : Form
         return b;
     }
 
-    private static TextBox MakeEditor(Font font, bool readOnly) => new()
+    private static Label MakeLabel(string text) =>
+        new() { Text = text, AutoSize = true, ForeColor = Muted, Margin = new Padding(12, 9, 4, 0) };
+
+    private static CheckBox MakeCheck(string text, bool isChecked) =>
+        new() { Text = text, Checked = isChecked, AutoSize = true, Margin = new Padding(8, 8, 4, 0) };
+
+    private static HighlightBox MakeEditor(Font font, bool readOnly, Color highlight) => new()
     {
-        Multiline = true,
-        ScrollBars = ScrollBars.Both,
-        WordWrap = false,
-        AcceptsTab = true,
-        AcceptsReturn = true,
-        MaxLength = 0,
         Font = font,
         Dock = DockStyle.Fill,
-        BorderStyle = BorderStyle.None,
         ReadOnly = readOnly,
         BackColor = Color.White,
-        ForeColor = Color.FromArgb(30, 30, 40),
-        HideSelection = false,
+        HighlightColor = highlight,
     };
 
-    private Control WrapEditor(TextBox editor, string title, string subtitle)
+    private Control WrapEditor(HighlightBox editor, string title, string subtitle, string legend, Color legendColor)
     {
         var card = new Panel { Dock = DockStyle.Fill, BackColor = Border, Padding = new Padding(1) };
         var inner = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(10, 4, 4, 4) };
         var header = new Panel { Dock = DockStyle.Top, Height = 44, BackColor = Color.White };
         var t = new Label { Text = title, AutoSize = true, Location = new Point(0, 6), Font = new Font(Font.FontFamily, 8.5F, FontStyle.Bold), ForeColor = AccentDark };
         var s = new Label { Text = subtitle, AutoSize = true, Location = new Point(0, 24), ForeColor = Muted, Font = new Font(Font.FontFamily, 8.5F) };
+        var l = new Label
+        {
+            Text = legend,
+            AutoSize = true,
+            BackColor = legendColor,
+            ForeColor = Color.FromArgb(30, 30, 40),
+            Font = new Font(Font.FontFamily, 8F),
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+        };
         header.Controls.Add(t);
         header.Controls.Add(s);
+        header.Controls.Add(l);
+        header.Layout += (_, _) => l.Location = new Point(header.Width - l.Width - 8, 6);
+        _highlight.CheckedChanged += (_, _) => l.Visible = _highlight.Checked;
+        l.Visible = _highlight.Checked;
         inner.Controls.Add(editor);
         inner.Controls.Add(header);
         card.Controls.Add(inner);

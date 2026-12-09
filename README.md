@@ -32,13 +32,16 @@
 2. Click **Paste & Fakeify**.
 3. The fake version is already on your clipboard — paste it into your AI chat.
 
+- **Highlight changes** — every replaced value is coloured: red on the real side, green on the fake side. `F8` / `Shift+F8` jump between changes.
+- **View** — side by side (both sides scroll together), real data only, or fake data only (`Ctrl+1` / `Ctrl+2` / `Ctrl+3`).
 - **Auto-detects the format**, or pick one from the list.
 - **Consistent values** (on by default): the same real value always becomes the same fake value, so IDs, emails and foreign keys still line up across rows.
-- Drag a file onto the window to load it.
+- **Agent server** — start the web service for agents right from the app (see below) and watch every request in a live log.
+- Drag a file onto the window to load it. Your choices are remembered between sessions.
 - Shortcuts: `Ctrl+Shift+V` paste & fakeify · `Ctrl+Enter` fakeify again · `Ctrl+Shift+C` copy result.
 
 Two builds are attached to every release: `Fakeify.exe` runs on any 64-bit Windows 10/11 PC with nothing to install;
-`Fakeify-small.exe` is tiny but needs the free [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
+`Fakeify-small.exe` is tiny but needs the free [.NET 8 Desktop Runtime and ASP.NET Core Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
 Windows SmartScreen may warn because the exe isn't code-signed — click **More info → Run anyway**.
 
 ## Supported formats
@@ -95,6 +98,16 @@ Everything runs locally through a bundled binary; nothing leaves your machine.
 ## Web service for agents
 
 ![How the web service works](docs/how-it-works.svg)
+
+### From the Windows app
+
+Click **Agent server** in the toolbar → **Start server**. Pick a port, optionally an API key, and use
+**Copy agent instructions** to paste the how-to straight into your agent's prompt. Every request appears in the log;
+click one to see the real response next to the fake one, with the changes highlighted.
+
+![Agent server in the Windows app](docs/screenshot-server.png)
+
+### Standalone
 
 Run `fakeify-server` (or `docker build -f src/Fakeify.Server/Dockerfile -t fakeify-server . && docker run -p 5577:5577 fakeify-server`),
 then point your agent at it instead of the real site:
@@ -158,7 +171,8 @@ echo '{"email":"a@b.com"}' | dotnet run --project src/Fakeify.Cli
 | `src/Fakeify.Core` | The faking engine (no dependencies, cross-platform). |
 | `src/Fakeify.App` | Windows Forms app. |
 | `src/Fakeify.Cli` | Command-line tool, also bundled inside the VS Code extension. |
-| `src/Fakeify.Server` | Web service / proxy for agents. |
+| `src/Fakeify.Proxy` | The web service / proxy for agents (shared by the app and the server). |
+| `src/Fakeify.Server` | Standalone server executable and Dockerfile. |
 | `vscode-extension` | VS Code extension (plain JavaScript, no build step). |
 | `tests/Fakeify.Tests` | Fakes every file in `samples/` and checks format, parsing and reproducibility. |
 

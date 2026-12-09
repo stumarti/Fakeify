@@ -10,7 +10,7 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - 'docs/screenshot.png'
+      - 'docs/screenshot*.png'
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -69,7 +69,7 @@ jobs:
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
           -p:Version=${{ env.VERSION }} -o out/standalone
 
-      - name: Publish small exe (needs .NET 8 Desktop Runtime)
+      - name: Publish small exe (needs .NET 8 Desktop + ASP.NET Core runtimes)
         run: >
           dotnet publish src/Fakeify.App/Fakeify.App.csproj -c Release -r win-x64 --self-contained false
           -p:PublishSingleFile=true -p:Version=${{ env.VERSION }} -o out/small
@@ -103,7 +103,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshot.png
+          git add docs/screenshot*.png
           git diff --cached --quiet
           if ($LASTEXITCODE -ne 0) {
             git commit -m "Update screenshot [skip ci]"
@@ -212,7 +212,9 @@ jobs:
 
             **Windows app**
             - `Fakeify.exe` — standalone, runs on any 64-bit Windows 10/11 PC, no install.
-            - `Fakeify-small.exe` — tiny build, needs the free [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
+            - `Fakeify-small.exe` — tiny build, needs the free [.NET 8 Desktop Runtime and ASP.NET Core Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
+
+            The app shows real and fake data side by side with the changes highlighted, and can start the agent server itself.
 
             **VS Code extension** — pick the `.vsix` for your platform, then in VS Code: Extensions → `…` → *Install from VSIX…*
             (`win32-x64` for most Windows PCs, `darwin-arm64` for Apple Silicon Macs, `linux-x64` for Linux).
