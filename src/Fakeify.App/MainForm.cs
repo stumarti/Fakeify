@@ -38,6 +38,7 @@ public sealed class MainForm : Form
     private readonly CheckBox _consistent;
     private readonly CheckBox _autoCopy;
     private readonly CheckBox _live;
+    private readonly CheckBox _keepKeys;
     private readonly System.Windows.Forms.Timer _liveTimer = new() { Interval = 400 };
     private int _sessionSeed = Random.Shared.Next();
     private readonly Button _serverToggle;
@@ -125,17 +126,21 @@ public sealed class MainForm : Form
         _view.SelectedIndexChanged += (_, _) => ApplyView();
         _tips.SetToolTip(_view, "Show both sides, or just the real or just the fake data (Ctrl+1 / Ctrl+2 / Ctrl+3)");
 
-        _highlight = MakeCheck("Highlight changes", _settings.Highlight);
+        _highlight = MakeCheck("Highlight", _settings.Highlight);
         _highlight.CheckedChanged += (_, _) => ApplyHighlights(keepScroll: true, announce: true);
         _tips.SetToolTip(_highlight, "Colour every value that was replaced: red on the real side, green on the fake side. F8 / Shift+F8 jump between changes.");
 
-        _consistent = MakeCheck("Consistent values", _settings.Consistent);
+        _consistent = MakeCheck("Consistent", _settings.Consistent);
         _consistent.CheckedChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
         _tips.SetToolTip(_consistent, "The same real value always becomes the same fake value, so IDs and emails still match across rows.");
 
         _live = MakeCheck("Live fakeify", _settings.Live);
         _tips.SetToolTip(_live, "Fakeify automatically when you paste into the real data side, and a moment after you stop typing.");
         _live.CheckedChanged += (_, _) => { if (_live!.Checked && _input!.TextLength > 0) RunFakeify(trigger: Trigger.Button); };
+
+        _keepKeys = MakeCheck("Keep keys", _settings.KeepKeys);
+        _keepKeys.CheckedChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
+        _tips.SetToolTip(_keepKeys, "On: keys, property names and column headers are never changed. Off: keys that are themselves data (emails, IDs, UUIDs, dates…) are faked too.");
 
         _autoCopy = MakeCheck("Auto-copy", _settings.AutoCopy);
         _tips.SetToolTip(_autoCopy, "Put the fake data on the clipboard as soon as it is generated.");
@@ -173,7 +178,7 @@ public sealed class MainForm : Form
             MakeDivider(),
             MakeLabel("View"), _view,
             MakeDivider(),
-            _live, _highlight, _consistent, _autoCopy,
+            _live, _highlight, _keepKeys, _consistent, _autoCopy,
         });
 
         var actionLine = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Border };
@@ -314,7 +319,7 @@ public sealed class MainForm : Form
         seed ??= _sessionSeed;
 
         var format = _formats[Math.Max(0, _format.SelectedIndex)];
-        var options = new FakeOptions { ConsistentValues = _consistent.Checked, Seed = seed };
+        var options = new FakeOptions { ConsistentValues = _consistent.Checked, Seed = seed, PreserveKeys = _keepKeys.Checked };
         FakeResult result;
         try
         {
@@ -533,6 +538,7 @@ public sealed class MainForm : Form
         _settings.Consistent = _consistent.Checked;
         _settings.AutoCopy = _autoCopy.Checked;
         _settings.Live = _live.Checked;
+        _settings.KeepKeys = _keepKeys.Checked;
         _settings.ServerPanelOpen = !_main.Panel2Collapsed;
         _settings.ServerPort = _server.Port;
         _settings.ServerApiKey = _server.ApiKey;

@@ -73,8 +73,9 @@ The window has four parts, top to bottom:
 | **Format** | *Auto-detect* (default) works out the format by itself. Pick a format if the guess is wrong — for example a CSV that only has one column. |
 | **View** | *Side by side* (default), *Real data only* or *Fake data only*. Single views give you the full width for wide data. |
 | **Live fakeify** | Fakeify automatically on paste and a moment after you stop typing. Turn it off to only fakeify when you click a button. Live updates while you type never overwrite your clipboard. |
-| **Highlight changes** | Colour every replaced value (see [section 4](#4-seeing-what-changed)). |
-| **Consistent values** | The same real value always becomes the same fake value within one run. Customer `C-5521` in one row and `C-5521` in another row both become, say, `C-9083`, so joins, IDs and repeated emails still make sense. Turn it off to make every occurrence different. |
+| **Highlight** | Colour every replaced value (see [section 4](#4-seeing-what-changed)). |
+| **Keep keys** | On (default): keys, property names, nested keys and column headers are **never** changed. Off: keys that are themselves data — emails, IDs like `C-5521`, UUIDs, dates, IPs, phone numbers — are faked too (for example `{"sarah@corp.com": {...}}` becomes `{"lreed@example.org": {...}}`). Ordinary names like `first_name` are always kept. |
+| **Consistent** | The same real value always becomes the same fake value within one run. Customer `C-5521` in one row and `C-5521` in another row both become, say, `C-9083`, so joins, IDs and repeated emails still make sense. Turn it off to make every occurrence different. |
 | **Auto-copy** | Put the fake version on your clipboard straight after **Paste & Fakeify**, **Fakeify** or a paste. |
 
 Your choices are remembered the next time you open Fakeify.
@@ -121,7 +122,7 @@ http://127.0.0.1:5577/proxy/https://api.example.com/users/42
 - Alternative form: `http://127.0.0.1:5577/fetch?url=https://api.example.com/users/42&method=GET`
 - Fake something you already have: `POST http://127.0.0.1:5577/fakeify` with the data as the body.
 - Add `?envelope=json` to get one JSON object with `status`, `contentType`, `format`, `replaced` and `body` — useful for agents that can't see response headers.
-- Add `?seed=42` for the same fake values every time, `?consistent=false` to turn off consistent values, or `?format=csv` to force a format.
+- Add `?seed=42` for the same fake values every time, `?consistent=false` to turn off consistent values, `?keys=fake` to also fake data-like keys, or `?format=csv` to force a format.
 
 ### The request log
 
@@ -166,7 +167,7 @@ Right-click in any editor and choose **Fakeify**:
 
 You can also right-click a file in the Explorer → **Open Fake Copy**. The file's language picks the format; a selection is auto-detected.
 
-Settings (**File → Preferences → Settings**, search "Fakeify"): *Consistent Values*, *Seed* (for reproducible output) and *Cli Path* (to use your own `fakeify` binary).
+Settings (**File → Preferences → Settings**, search "Fakeify"): *Consistent Values*, *Preserve Keys*, *Seed* (for reproducible output) and *Cli Path* (to use your own `fakeify` binary).
 
 ## 7. Command line
 
@@ -176,6 +177,7 @@ fakeify customers.json -o fake.json    # write to a file
 cat dump.sql | fakeify -f sql          # read from a pipe, force a format
 fakeify data.csv -s 42                 # same fake values every time
 fakeify --json < input.txt             # machine-readable: {"output", "format", "replaced", "warning"}
+fakeify --fake-keys data.json          # also fake keys that are data (emails, IDs…)
 fakeify --list-formats
 fakeify --help
 ```
@@ -237,11 +239,12 @@ def test_parser(fakeify):
 
 | Format | What's faked | What's kept |
 |---|---|---|
-| JSON | String, number and boolean values | Keys, nesting, order, indentation, `null` |
+| JSON | String, number and boolean values | Keys (at every level), nesting, order, indentation, minified layout, `null` |
+| JavaScript / TypeScript objects, JSON5, Python dicts | String, number and boolean values | Unquoted and quoted keys, quote style, comments, trailing commas, `null` / `None` / `undefined`, surrounding code like `const user = …;` |
 | JSON Lines / NDJSON | Each line as JSON | One object per line |
 | XML / SOAP | Element text and attribute values | Tags, namespaces, `xsi:*` attributes, declaration |
 | HTML | Text and `value`, `title`, `alt`, `placeholder`, `href` (http/mailto/tel), `data-*` | Tags, scripts, styles, table headers, labels, buttons |
-| CSV / TSV (also `;` and `\|`) | Every cell below the header row | Header row, quoting, separators |
+| CSV / TSV (also `;` and `\|`) | Every cell below the header row | Header row (including headers like `q1_2024`), quoting, separators |
 | YAML | Scalar values, list items, block text | Keys, comments, anchors/aliases, indentation |
 | INI / TOML / .env / .properties | Values | Keys, sections, comments, quoting, `export` |
 | SQL | Literals in `INSERT … VALUES` (matched to column names) and `UPDATE … SET … WHERE` | Statements, identifiers, `NULL`, comments |
@@ -272,7 +275,7 @@ Fakeify looks at both the **value** and its **key** (property, column, element o
 | `Leather-bound journal` | `Castle-birch thunder` | Free text: word shapes kept |
 | `Contact Diana Prince at diana@x.com` | `Contact Ava Moore at lreed@example.org` | Long sentences keep their wording; names and identifiers are replaced |
 
-**Not changed:** keys and column names, structure, `null`, empty values. If a field *name* is itself sensitive, rename it before sharing.
+**Not changed:** keys and column names (unless you turn **Keep keys** off), structure, `null`, empty values.
 
 ## 11. Privacy and safety
 

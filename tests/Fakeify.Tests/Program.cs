@@ -26,6 +26,8 @@ var expected = new Dictionary<string, DataFormat>
     ["http-response.txt"] = DataFormat.Http,
     ["page.html"] = DataFormat.Html,
     ["server.log"] = DataFormat.PlainText,
+    ["user.js"] = DataFormat.JsObject,
+    ["settings.py"] = DataFormat.JsObject,
 };
 
 foreach (var (file, fmt) in expected)
@@ -88,6 +90,25 @@ Check("product under a name key is not a person", !Data_IsPerson(vf.Fake("Leathe
 Check("person under a name key stays a person", Data_IsPerson(vf.Fake("Jonathan Harker", "name")));
 Check("consistent mapping", vf.Fake("same@x.com", "email") == vf.Fake("same@x.com", "email"));
 
+// Keys.
+{
+    var keep = FakeEngine.Fakeify("{\"sarah@corp.com\": {\"id\": 1042}, \"first_name\": \"Bo\"}", DataFormat.Auto, new FakeOptions { Seed = 1 });
+    Check("keys are kept by default", keep.Output.Contains("\"sarah@corp.com\":") && keep.Output.Contains("\"first_name\":"));
+    var fakeKeys = FakeEngine.Fakeify("{\"sarah@corp.com\": {\"id\": 1042}, \"first_name\": \"Bo\"}", DataFormat.Auto, new FakeOptions { Seed = 1, PreserveKeys = false });
+    Check("data-like keys can be faked", !fakeKeys.Output.Contains("sarah@corp.com") && fakeKeys.Output.Contains("\"first_name\":") && JsonOk(fakeKeys.Output));
+    var csvKeys = FakeEngine.Fakeify("id,q1_2024,address2\n1,10.5,Apt 4\n2,11.5,Apt 9\n", DataFormat.Auto, new FakeOptions { Seed = 1 });
+    Check("CSV headers with digits are kept", csvKeys.Output.StartsWith("id,q1_2024,address2\n"));
+    var js = FakeEngine.Fakeify("const user = {\n  name: 'Bob Smith',\n  address: { city: \"Paris\", zip: '75001' },\n  active: true,\n};", DataFormat.Auto, new FakeOptions { Seed = 1 });
+    Check("JS object: format detected", js.Format == DataFormat.JsObject);
+    Check("JS object: nested keys and structure kept", js.Output.Contains("  name: '") && js.Output.Contains("address: { city: \"") && js.Output.Contains("zip: '") && !js.Output.Contains("Bob Smith") && js.Output.EndsWith("};"));
+    var py = FakeEngine.Fakeify("{'name': 'Ada Lovelace', 'ok': True, 'parent': None}", DataFormat.Auto, new FakeOptions { Seed = 1 });
+    Check("Python dict: keys and None kept", py.Format == DataFormat.JsObject && py.Output.Contains("'name': '") && py.Output.Contains("'parent': None") && !py.Output.Contains("Ada Lovelace"));
+    string mini = "[" + string.Join(",", Enumerable.Repeat("{\"first_name\":\"Sarah\",\"email\":\"s@x.com\",\"address\":{\"city\":\"Paris\"}}", 300)) + "]";
+    var mr = FakeEngine.Fakeify(mini, DataFormat.Auto, new FakeOptions { Seed = 1 });
+    var (_, mh) = ChangeDiff.Compute(mini, mr.Output);
+    Check("minified JSON: keys are never highlighted", mh.Count > 300 && mh.All(h => !mr.Output.Substring(h.Start, h.Length).Contains("first_name") && !mr.Output.Substring(h.Start, h.Length).Contains("address")));
+}
+
 // Change highlighting.
 {
     string before = "{\n  \"id\": 1042,\n  \"email\": \"sarah.connor@cyberdyne.com\",\n  \"status\": \"active\"\n}";
@@ -117,6 +138,8 @@ void Check(string name, bool ok)
     Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}");
     if (!ok) failures++;
 }
+
+static bool JsonOk(string s) { try { System.Text.Json.JsonDocument.Parse(s); return true; } catch { return false; } }
 
 static bool Data_IsPerson(string v) => System.Text.RegularExpressions.Regex.IsMatch(v, @"^[A-Z][a-z]+ [A-Z][a-z]+$");
 

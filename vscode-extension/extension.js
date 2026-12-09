@@ -13,6 +13,7 @@ const LANGUAGE_FORMATS = {
   ini: 'ini', toml: 'toml', properties: 'properties', dotenv: 'env', env: 'env',
   sql: 'sql', mysql: 'sql', postgres: 'sql', tsql: 'sql',
   markdown: 'md', http: 'http', log: 'text', plaintext: 'auto',
+  javascript: 'js', typescript: 'js', javascriptreact: 'js', typescriptreact: 'js', python: 'python',
 };
 
 /** @param {vscode.ExtensionContext} context */
@@ -109,6 +110,7 @@ function run(context, text, languageId) {
   const seed = cfg.get('seed');
   if (typeof seed === 'number') args.push('--seed', String(seed));
   if (cfg.get('consistentValues') === false) args.push('--no-consistent');
+  if (cfg.get('preserveKeys') === false) args.push('--fake-keys');
 
   return new Promise((resolve, reject) => {
     const child = spawn(cliPath(context), args, { windowsHide: true });

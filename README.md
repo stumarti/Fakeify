@@ -38,6 +38,7 @@
 - **Highlight changes** — every replaced value is coloured: red on the real side, green on the fake side. `F8` / `Shift+F8` jump between changes.
 - **View** — side by side (both sides scroll together), real data only, or fake data only (`Ctrl+1` / `Ctrl+2` / `Ctrl+3`).
 - **Auto-detects the format**, or pick one from the list.
+- **Keep keys** (on by default): keys, nested keys and column headers are never changed. Turn it off to also fake keys that are data, like an object keyed by email address.
 - **Consistent values** (on by default): the same real value always becomes the same fake value, so IDs, emails and foreign keys still line up across rows.
 - **Action bar / options bar** — the paste → fakeify → copy buttons are on top; format, view and options sit in their own bar underneath. **Manual** and **About** are on the right (F1 opens the manual).
 - **Agent server** — start the web service for agents right from the app (see below) and watch every request in a live log.
@@ -52,7 +53,8 @@ Windows SmartScreen may warn because the exe isn't code-signed — click **More 
 
 | Format | Notes |
 |---|---|
-| **JSON**, **JSON Lines / NDJSON** | Keeps indentation, key order and number/boolean types exactly. |
+| **JSON**, **JSON Lines / NDJSON** | Keeps every key (nested too), indentation, key order and number/boolean types exactly. |
+| **JavaScript / Python objects**, JSON5 | `{name: 'Bob'}`, `const user = {…};`, `{'ok': True, 'x': None}` — unquoted keys, quote style and comments kept. |
 | **XML**, **SOAP** | Element text and attributes; namespaces and `xsi:*` untouched. |
 | **HTML** | Text and `value`/`title`/`href`/`data-*` attributes; table headers are used as hints for the cells below. |
 | **CSV**, **TSV** (also `;` and `\|` separated) | Header row is kept and used to choose the right kind of fake value per column. |

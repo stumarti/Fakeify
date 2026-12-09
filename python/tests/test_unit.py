@@ -58,6 +58,12 @@ def test_options_become_cli_arguments(fake_cli):
     assert cmd[cmd.index("--format") + 1] == "csv"
     assert cmd[cmd.index("--seed") + 1] == "42"
     assert "--no-consistent" in cmd
+    assert "--fake-keys" not in cmd
+
+
+def test_preserve_keys_off_becomes_flag(fake_cli):
+    fakeify.fakeify({"a@b.com": 1}, preserve_keys=False)
+    assert "--fake-keys" in fake_cli[0]["cmd"]
 
 
 def test_auto_format_passes_no_format(fake_cli):

@@ -17,6 +17,7 @@ public enum DataFormat
     MarkdownTable,
     QueryString,
     Http,           // raw HTTP request/response with headers + body
+    JsObject,       // JavaScript / Python / JSON5 object literals: unquoted keys, single quotes, comments
     PlainText,
 }
 
@@ -27,6 +28,13 @@ public sealed class FakeOptions
 
     /// <summary>Fixed seed for reproducible output. Null = different every time.</summary>
     public int? Seed { get; set; }
+
+    /// <summary>
+    /// True (default): keys, property names, column headers and labels are never changed.
+    /// False: keys that are themselves data (emails, IDs, UUIDs, dates, IPs, phone numbers…) are faked too,
+    /// e.g. <c>{"sarah@corp.com": {...}}</c>. Ordinary names like "first_name" are always kept.
+    /// </summary>
+    public bool PreserveKeys { get; set; } = true;
 }
 
 public sealed record FakeResult(string Output, DataFormat Format, int ReplacedCount, string? Warning);
@@ -48,6 +56,7 @@ public static class FakeEngine
         [DataFormat.MarkdownTable] = "Markdown table",
         [DataFormat.QueryString] = "Query string / form data",
         [DataFormat.Http] = "HTTP request / response",
+        [DataFormat.JsObject] = "JavaScript / Python object",
         [DataFormat.PlainText] = "Plain text / logs",
     };
 
@@ -62,6 +71,11 @@ public static class FakeEngine
         {
             string output = Run(input, fmt, faker);
             return new FakeResult(output, fmt, faker.ReplacedCount, null);
+        }
+        catch (Exception) when (format == DataFormat.Auto && fmt == DataFormat.Json && JsObjectFaker.Looks(input))
+        {
+            var relaxed = new ValueFaker(options);
+            return new FakeResult(JsObjectFaker.Fake(input, relaxed), DataFormat.JsObject, relaxed.ReplacedCount, null);
         }
         catch (Exception ex) when (format == DataFormat.Auto && fmt != DataFormat.PlainText)
         {
@@ -96,6 +110,7 @@ public static class FakeEngine
         "md" or "markdown" or "table" => DataFormat.MarkdownTable,
         "query" or "querystring" or "form" or "urlencoded" => DataFormat.QueryString,
         "http" => DataFormat.Http,
+        "js" or "javascript" or "jsobject" or "py" or "python" or "json5" or "dict" => DataFormat.JsObject,
         "text" or "txt" or "log" or "plain" or "plaintext" => DataFormat.PlainText,
         var other => Enum.TryParse<DataFormat>(other, true, out var f) ? f : throw new ArgumentException($"Unknown format '{name}'."),
     };
@@ -114,6 +129,7 @@ public static class FakeEngine
         DataFormat.MarkdownTable => MarkdownFaker.Fake(input, faker),
         DataFormat.QueryString => QueryStringFaker.Fake(input, faker),
         DataFormat.Http => HttpFaker.Fake(input, faker),
+        DataFormat.JsObject => JsObjectFaker.Fake(input, faker),
         _ => PlainTextFaker.Fake(input, faker),
     };
 }
@@ -134,7 +150,12 @@ public static class FormatDetector
             if (JsonFaker.IsValid(t)) return DataFormat.Json;
             if (lines.Count > 1 && lines.All(l => { var s = l.Trim(); return (s.StartsWith('{') || s.StartsWith('[')) && JsonFaker.IsValid(s); }))
                 return DataFormat.JsonLines;
+            if (JsObjectFaker.Looks(t)) return DataFormat.JsObject;
         }
+        // const user = { … }, module.exports = { … }, data = {'a': 1}  (JS / Python assignments)
+        string code = Regex.Replace(t, @"^(?:\s*(?://[^\n]*|/\*[\s\S]*?\*/|#[^\n]*)\s*)+", "");
+        if (Regex.IsMatch(code, @"^(?:(?:export\s+)?(?:const|let|var)\s+[\w$]+|module\.exports|[A-Za-z_][\w.]*)\s*(?::\s*[\w<>\[\], ]+)?\s*=\s*[\[{(]") && JsObjectFaker.Looks(t))
+            return DataFormat.JsObject;
 
         if (t.StartsWith('<'))
         {

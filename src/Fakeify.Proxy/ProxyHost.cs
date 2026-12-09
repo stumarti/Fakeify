@@ -165,7 +165,7 @@ public sealed class ProxyHost : IAsyncDisposable
             // Kestrel can collapse "https://" to "https:/" in paths — put it back, and pass the query string through.
             target = Regex.Replace(target, @"^(https?):/+", "$1://");
             if (!target.Contains("://")) target = "https://" + target;
-            var qs = QueryWithout(ctx.Request.Query, "key", "seed", "consistent", "format", "envelope");
+            var qs = QueryWithout(ctx.Request.Query, "key", "seed", "consistent", "format", "envelope", "keys");
             return Proxy(ctx, http, target + qs, null);
         });
     }
@@ -291,6 +291,7 @@ public sealed class ProxyHost : IAsyncDisposable
     {
         Seed = int.TryParse(ctx.Request.Query["seed"].FirstOrDefault(), out var s) ? s : null,
         ConsistentValues = ctx.Request.Query["consistent"].FirstOrDefault() is not ("false" or "0"),
+        PreserveKeys = ctx.Request.Query["keys"].FirstOrDefault() is not ("fake" or "false" or "0"),
     };
 
     private static void Annotate(HttpContext ctx, FakeResult r)

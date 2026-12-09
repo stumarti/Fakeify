@@ -138,6 +138,7 @@ internal static class ProxyHelp
             Options (query string):
               seed=42          reproducible output
               consistent=false don't map repeated values to the same fake value
+              keys=fake        also fake keys that are data (emails, IDs, UUIDs…)
               format=json      force a format (json, jsonl, xml, html, csv, tsv, yaml, env, sql, md, query, text)
               envelope=json    return an object with url, status, contentType, format, replaced and body as JSON
 

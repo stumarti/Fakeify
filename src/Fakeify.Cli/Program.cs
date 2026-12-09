@@ -16,7 +16,7 @@ Console.OutputEncoding = new UTF8Encoding(false);
 
 string? file = null, outFile = null, formatName = null;
 int? seed = null;
-bool consistent = true, json = false;
+bool consistent = true, json = false, preserveKeys = true;
 
 for (int i = 0; i < args.Length; i++)
 {
@@ -32,6 +32,7 @@ for (int i = 0; i < args.Length; i++)
             case "-s" or "--seed": seed = int.Parse(Next()); break;
             case "-o" or "--out": outFile = Next(); break;
             case "--no-consistent": consistent = false; break;
+            case "--fake-keys": preserveKeys = false; break;
             case "--json": json = true; break;
             case "--list-formats":
                 foreach (var kv in FakeEngine.DisplayNames) Console.WriteLine($"{kv.Key,-14} {kv.Value}");
@@ -75,7 +76,7 @@ catch (Exception ex)
 FakeResult result;
 try
 {
-    result = FakeEngine.Fakeify(input, format, new FakeOptions { Seed = seed, ConsistentValues = consistent });
+    result = FakeEngine.Fakeify(input, format, new FakeOptions { Seed = seed, ConsistentValues = consistent, PreserveKeys = preserveKeys });
 }
 catch (Exception ex)
 {
@@ -119,10 +120,11 @@ static void PrintHelp() => Console.WriteLine("""
 
     Options:
       -f, --format <name>   auto (default), json, jsonl, xml, html, csv, tsv, yaml,
-                            ini/toml/env/properties, sql, md, query, http, text
+                            ini/toml/env/properties, sql, md, query, http, js/python, text
       -s, --seed <n>        reproducible output
       -o, --out <file>      write to a file instead of stdout
           --no-consistent   don't map repeated values to the same fake value
+          --fake-keys       also fake keys that are data (emails, IDs, UUIDs…); names are kept
           --json            print a JSON object {output, format, replaced, warning}
           --list-formats    show all formats
       -v, --version

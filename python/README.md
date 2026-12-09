@@ -32,11 +32,12 @@ fakeify_text(open("dump.sql").read(), "sql")        # any format, as text
 fakeify_file("customers.csv", out="fake.csv")       # format from the extension
 fakeify(data, seed=42)                              # reproducible
 fakeify(rows, consistent=False)                     # don't map repeated values to the same fake
+fakeify({"sarah@corp.com": {...}}, preserve_keys=False)  # also fake keys that are data
 r = fakeify_detailed(text); r.format, r.replaced    # what was detected and how much changed
 ```
 
 Formats: `json`, `jsonl`, `xml`, `html`, `csv`, `tsv`, `yaml`, `ini`, `toml`, `env`, `properties`, `sql`, `md`,
-`query`, `http`, `text` — or leave it out to auto-detect.
+`query`, `http`, `js`, `python`, `text` — or leave it out to auto-detect. Keys are never changed by default.
 
 ## pytest
 

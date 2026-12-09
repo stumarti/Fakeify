@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.9', '3.13']
+        python: ['3.10', '3.13']
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:

@@ -18,10 +18,39 @@ public sealed class ValueFaker
 
     public int ReplacedCount { get; private set; }
 
+    /// <summary>When true, keys/headers/labels are never changed (see <see cref="FakeOptions.PreserveKeys"/>).</summary>
+    public bool PreserveKeys { get; }
+
     public ValueFaker(FakeOptions options)
     {
         _rng = options.Seed is int s ? new Random(s) : new Random();
         _consistent = options.ConsistentValues;
+        PreserveKeys = options.PreserveKeys;
+    }
+
+    /// <summary>
+    /// Fake a key (property name, YAML/INI key) — only when keys aren't preserved and the key is itself data
+    /// (an email, ID, UUID, date, IP, phone…). Always consistent so references to the same key still match.
+    /// </summary>
+    public string FakeKey(string key)
+    {
+        if (PreserveKeys || !LooksLikeDataKey(key)) return key;
+        string cacheKey = "#key\u0001" + key;
+        if (_cache.TryGetValue(cacheKey, out var cached)) return cached;
+        string fake = LooksNumeric(key) ? FakeNumber(key, "id") : FakeString(key, "");
+        _cache[cacheKey] = fake;
+        return Count(key, fake);
+    }
+
+    public static bool LooksLikeDataKey(string key)
+    {
+        string k = key.Trim();
+        if (k.Length == 0) return false;
+        return RxEmail.IsMatch(k) || RxUuid.IsMatch(k) || RxIpv4.IsMatch(k) || RxUrl.IsMatch(k)
+            || Regex.IsMatch(k, @"^\+?[\d\s().\-]{7,}$")                       // phone
+            || Regex.IsMatch(k, @"^\d{4}-\d{2}-\d{2}")                          // date
+            || Regex.IsMatch(k, @"^-?\d+(\.\d+)?$")                             // 1042
+            || Regex.IsMatch(k, @"^[A-Za-z]{1,6}[-_]?\d{3,}$");                  // C-5521, user_88123
     }
 
     // ───────────────────────────── public entry points ─────────────────────────────

@@ -60,8 +60,14 @@ internal static class JsonFaker
             switch (reader.TokenType)
             {
                 case JsonTokenType.PropertyName:
+                {
                     lastProp = reader.GetString();
+                    string fakeKey = f.FakeKey(lastProp ?? "");
+                    // The reader has already consumed the ':' — replace only the quoted name.
+                    if (fakeKey != lastProp)
+                        edits.Add((reader.TokenStartIndex, reader.ValueSpan.Length + 2, JsonString(fakeKey)));
                     break;
+                }
                 case JsonTokenType.StartObject:
                     stack.Push((true, hint));
                     break;
@@ -286,8 +292,7 @@ internal static class CsvFaker
         var rows = Parse(input, delim, out string newline, out bool trailingNewline);
         if (rows.Count == 0) return input;
 
-        bool hasHeader = rows.Count > 1 && rows[0].All(c => c.Value.Trim().Length > 0 && !Regex.IsMatch(c.Value, @"\d{2,}|@|^\s*[-+]?\d"))
-                         && rows[0].Select(c => c.Value).Distinct().Count() == rows[0].Count;
+        bool hasHeader = rows.Count > 1 && LooksLikeHeader(rows[0].Select(c => c.Value).ToList());
         var headers = hasHeader ? rows[0].Select(c => c.Value.Trim()).ToList() : new List<string>();
 
         var sb = new StringBuilder();
@@ -307,6 +312,15 @@ internal static class CsvFaker
         }
         return sb.ToString();
     }
+
+    /// <summary>
+    /// A first row is a header when its cells are distinct, non-empty labels — "q1_2024" and "address2" are fine,
+    /// but a cell that is a number, an email, a date, a UUID or similar means the row is data.
+    /// </summary>
+    internal static bool LooksLikeHeader(List<string> cells) =>
+        cells.All(c => c.Trim().Length > 0 && !ValueFaker.LooksLikeDataKey(c) && !Regex.IsMatch(c.Trim(), @"^(true|false|null)$", RegexOptions.IgnoreCase))
+        && cells.Select(c => c.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == cells.Count
+        && cells.Count(c => Regex.IsMatch(c.Trim(), @"^[\p{L}_ #(][\p{L}\p{N}_ #().\-/]*$")) * 2 >= cells.Count;
 
     private static List<List<Field>> Parse(string text, char delim, out string newline, out bool trailingNewline)
     {
@@ -484,7 +498,10 @@ internal static class YamlFaker
                 stack.Add((ind, key));
                 string rest = m.Groups["rest"].Value;
                 var (value, comment) = ScalarFaker.SplitComment(rest, false);
-                sb.Append(line[..m.Groups["rest"].Index]);
+                string keyText = m.Groups["key"].Value;
+                string newKey = f.FakeKey(key);
+                if (newKey != key) keyText = keyText.StartsWith('"') ? "\"" + newKey + "\"" : keyText.StartsWith('\'') ? "'" + newKey + "'" : newKey;
+                sb.Append(line[..m.Groups["key"].Index]).Append(keyText).Append(line[(m.Groups["key"].Index + m.Groups["key"].Length)..m.Groups["rest"].Index]);
                 if (value.Trim().Length == 0) { sb.Append(rest); continue; }
                 if (Regex.IsMatch(value.Trim(), @"^[|>][+\-]?\d*$")) { blockIndent = ind; blockKey = key; sb.Append(rest); continue; }
                 sb.Append(ScalarFaker.FakeScalar(value, key, f, yaml: true)).Append(comment);
@@ -908,7 +925,7 @@ internal static class PlainTextFaker
         {
             if (line is "\n" or "\r\n") { sb.Append(line); continue; }
             var m = RxLabelLine.Match(line);
-            if (m.Success)
+            if (m.Success && !Regex.IsMatch(m.Groups["val"].Value, @"^[\[{(]"))
             {
                 string nk = ValueFaker.NormalizeKey(m.Groups["key"].Value);
                 if (SemanticKeyParts.Any(p => nk.Contains(p)))

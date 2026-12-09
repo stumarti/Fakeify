@@ -53,6 +53,11 @@
           "default": true,
           "description": "The same real value always becomes the same fake value, so IDs and emails still match across rows."
         },
+        "fakeify.preserveKeys": {
+          "type": "boolean",
+          "default": true,
+          "description": "Never change keys, property names or column headers. Turn off to also fake keys that are themselves data (emails, IDs, UUIDs…)."
+        },
         "fakeify.seed": {
           "type": ["integer", "null"],
           "default": null,

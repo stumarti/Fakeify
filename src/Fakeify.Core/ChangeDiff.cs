@@ -83,30 +83,58 @@ public static class ChangeDiff
         var tb = RxToken.Matches(lb).Select(m => (m.Index, m.Value)).ToArray();
         var changedA = new bool[ta.Length];
         var changedB = new bool[tb.Length];
-
-        if ((long)ta.Length * tb.Length <= 250_000)
-        {
-            Array.Fill(changedA, true);
-            Array.Fill(changedB, true);
-            foreach (var (i, j) in Lcs(ta.Select(t => t.Value).ToArray(), tb.Select(t => t.Value).ToArray()))
-            {
-                changedA[i] = false;
-                changedB[j] = false;
-            }
-        }
-        else
-        {
-            // Very long line: common prefix/suffix only.
-            int p = 0;
-            while (p < ta.Length && p < tb.Length && ta[p].Value == tb[p].Value) p++;
-            int s = 0;
-            while (s < ta.Length - p && s < tb.Length - p && ta[^(s + 1)].Value == tb[^(s + 1)].Value) s++;
-            for (int i = p; i < ta.Length - s; i++) changedA[i] = true;
-            for (int j = p; j < tb.Length - s; j++) changedB[j] = true;
-        }
-
+        MarkChanges(ta, 0, ta.Length, tb, 0, tb.Length, changedA, changedB);
         Collect(ta, changedA, la, offA, outA);
         Collect(tb, changedB, lb, offB, outB);
+    }
+
+    // Long single lines (minified JSON, one-line HTML) are cut into pieces at delimiters that Fakeify never adds or
+    // removes — quotes first, then commas, then tags — and each pair of pieces is compared on its own.
+    private static readonly string[] Delimiters = { "\"", ",", "<", ";", "|" };
+
+    private static void MarkChanges((int Index, string Value)[] ta, int a0, int a1, (int Index, string Value)[] tb, int b0, int b1,
+        bool[] changedA, bool[] changedB, int depth = 0)
+    {
+        int na = a1 - a0, nb = b1 - b0;
+        if ((long)na * nb <= 1_000_000)
+        {
+            var sa = new string[na];
+            var sb = new string[nb];
+            for (int i = 0; i < na; i++) { sa[i] = ta[a0 + i].Value; changedA[a0 + i] = true; }
+            for (int j = 0; j < nb; j++) { sb[j] = tb[b0 + j].Value; changedB[b0 + j] = true; }
+            foreach (var (i, j) in Lcs(sa, sb)) { changedA[a0 + i] = false; changedB[b0 + j] = false; }
+            return;
+        }
+
+        for (int d = depth; d < Delimiters.Length; d++)
+        {
+            var cutsA = Cuts(ta, a0, a1, Delimiters[d]);
+            var cutsB = Cuts(tb, b0, b1, Delimiters[d]);
+            if (cutsA.Count < 2 || cutsA.Count != cutsB.Count) continue;
+            int pa = a0, pb = b0;
+            for (int k = 0; k <= cutsA.Count; k++)
+            {
+                int ea = k < cutsA.Count ? cutsA[k] : a1, eb = k < cutsB.Count ? cutsB[k] : b1;
+                if (ea > pa || eb > pb) MarkChanges(ta, pa, ea, tb, pb, eb, changedA, changedB, d + 1);
+                if (k < cutsA.Count) { pa = ea + 1; pb = eb + 1; } // the delimiter itself matches
+            }
+            return;
+        }
+
+        // Nothing lines up: fall back to common prefix/suffix.
+        int p = 0;
+        while (p < na && p < nb && ta[a0 + p].Value == tb[b0 + p].Value) p++;
+        int s = 0;
+        while (s < na - p && s < nb - p && ta[a1 - 1 - s].Value == tb[b1 - 1 - s].Value) s++;
+        for (int i = a0 + p; i < a1 - s; i++) changedA[i] = true;
+        for (int j = b0 + p; j < b1 - s; j++) changedB[j] = true;
+    }
+
+    private static List<int> Cuts((int Index, string Value)[] tokens, int from, int to, string delimiter)
+    {
+        var cuts = new List<int>();
+        for (int i = from; i < to; i++) if (tokens[i].Value == delimiter) cuts.Add(i);
+        return cuts;
     }
 
     private static void Collect((int Index, string Value)[] tokens, bool[] changed, string line, int offset, List<TextSpan> output)

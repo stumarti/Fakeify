@@ -27,6 +27,29 @@ def test_dict_keeps_keys_and_types():
     assert re.fullmatch(r"\d{5}", fake["address"]["zip"])
 
 
+def test_nested_keys_are_always_kept():
+    real = {"customer": {"profile": {"first_name": "Sarah", "contacts": [{"email": "s@corp.com", "phone": "555-201-8842"}]}}}
+    fake = fakeify.fakeify(real, seed=2)
+    assert fake["customer"]["profile"].keys() == real["customer"]["profile"].keys()
+    assert fake["customer"]["profile"]["contacts"][0].keys() == {"email", "phone"}
+
+
+def test_data_keys_can_be_faked():
+    real = {"sarah@corp.com": {"orders": 3}, "first_name": "Sarah"}
+    kept = fakeify.fakeify(real, seed=2)
+    assert "sarah@corp.com" in kept
+    faked = fakeify.fakeify(real, seed=2, preserve_keys=False)
+    assert "sarah@corp.com" not in faked and "first_name" in faked
+    assert any(EMAIL.match(k) for k in faked)
+
+
+def test_python_dict_literal():
+    out = fakeify.fakeify_text("{'name': 'Ada Lovelace', 'ok': True, 'parent': None}", "python", seed=1)
+    import ast
+    parsed = ast.literal_eval(out)
+    assert parsed.keys() == {"name", "ok", "parent"} and parsed["parent"] is None and parsed["name"] != "Ada Lovelace"
+
+
 def test_seed_is_reproducible():
     data = {"name": "Ada Lovelace", "email": "ada@analytical.org"}
     assert fakeify.fakeify(data, seed=7) == fakeify.fakeify(data, seed=7)
@@ -45,6 +68,7 @@ def test_consistent_values_keep_relations():
     ("customers.json", "Json"), ("orders.jsonl", "JsonLines"), ("invoice.xml", "Xml"), ("employees.csv", "Csv"),
     ("products.tsv", "Tsv"), ("config.yaml", "Yaml"), ("app.env", "KeyValue"), ("settings.toml", "KeyValue"),
     ("users.sql", "Sql"), ("table.md", "MarkdownTable"), ("http-response.txt", "Http"), ("page.html", "Html"),
+    ("user.js", "JsObject"), ("settings.py", "JsObject"),
     ("server.log", "PlainText"),
 ])
 def test_every_sample_is_detected_and_changed(samples, name, fmt):
