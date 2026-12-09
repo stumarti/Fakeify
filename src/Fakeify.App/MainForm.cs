@@ -114,12 +114,12 @@ public sealed class MainForm : Form
             SetStatus("Cleared.");
         };
 
-        _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Margin = new Padding(0, 0, 0, 0) };
+        _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190, Margin = new Padding(0, 0, 0, 0) };
         foreach (var f in _formats) _format.Items.Add(FakeEngine.DisplayNames[f]);
         _format.SelectedIndex = 0;
         _format.SelectedIndexChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
 
-        _view = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 0, 0, 0) };
+        _view = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120, Margin = new Padding(0, 0, 0, 0) };
         _view.Items.AddRange(ViewNames);
         _view.SelectedIndex = Math.Clamp(_settings.View, 0, ViewNames.Length - 1);
         _view.SelectedIndexChanged += (_, _) => ApplyView();
@@ -137,7 +137,7 @@ public sealed class MainForm : Form
         _tips.SetToolTip(_live, "Fakeify automatically when you paste into the real data side, and a moment after you stop typing.");
         _live.CheckedChanged += (_, _) => { if (_live!.Checked && _input!.TextLength > 0) RunFakeify(trigger: Trigger.Button); };
 
-        _autoCopy = MakeCheck("Auto-copy result", _settings.AutoCopy);
+        _autoCopy = MakeCheck("Auto-copy", _settings.AutoCopy);
         _tips.SetToolTip(_autoCopy, "Put the fake data on the clipboard as soon as it is generated.");
 
         _serverToggle = MakeButton("Agent server");
@@ -598,10 +598,10 @@ public sealed class MainForm : Form
         new() { Text = text, AutoSize = true, ForeColor = Muted, Margin = new Padding(0, 4, 6, 0) };
 
     private static CheckBox MakeCheck(string text, bool isChecked) =>
-        new() { Text = text, Checked = isChecked, AutoSize = true, Margin = new Padding(0, 3, 16, 0), BackColor = Color.Transparent };
+        new() { Text = text, Checked = isChecked, AutoSize = true, Margin = new Padding(0, 3, 12, 0), BackColor = Color.Transparent };
 
     private static Panel MakeDivider() =>
-        new() { Width = 1, Height = 20, BackColor = Border, Margin = new Padding(14, 2, 14, 0) };
+        new() { Width = 1, Height = 20, BackColor = Border, Margin = new Padding(10, 2, 10, 0) };
 
     private static HighlightBox MakeEditor(Font font, bool readOnly, Color highlight) => new()
     {

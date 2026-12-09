@@ -75,7 +75,7 @@ The window has four parts, top to bottom:
 | **Live fakeify** | Fakeify automatically on paste and a moment after you stop typing. Turn it off to only fakeify when you click a button. Live updates while you type never overwrite your clipboard. |
 | **Highlight changes** | Colour every replaced value (see [section 4](#4-seeing-what-changed)). |
 | **Consistent values** | The same real value always becomes the same fake value within one run. Customer `C-5521` in one row and `C-5521` in another row both become, say, `C-9083`, so joins, IDs and repeated emails still make sense. Turn it off to make every occurrence different. |
-| **Auto-copy result** | Put the fake version on your clipboard straight after **Paste & Fakeify**, **Fakeify** or a paste. |
+| **Auto-copy** | Put the fake version on your clipboard straight after **Paste & Fakeify**, **Fakeify** or a paste. |
 
 Your choices are remembered the next time you open Fakeify.
 

@@ -18,7 +18,7 @@ internal sealed class AboutForm : Form
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
-        ClientSize = new Size(460, 330);
+        ClientSize = new Size(480, 372);
         BackColor = Color.White;
         Font = new Font("Segoe UI", 9.75F);
 
@@ -47,11 +47,11 @@ internal sealed class AboutForm : Form
                    "Everything runs on this computer. Nothing you paste is sent anywhere; the agent server only " +
                    "fetches the URLs your agents ask for, and only while you have it running.",
             Location = new Point(24, 106),
-            Size = new Size(412, 112),
+            Size = new Size(432, 150),
             ForeColor = Color.FromArgb(40, 38, 52),
         };
 
-        var links = new FlowLayoutPanel { Location = new Point(20, 224), Size = new Size(420, 28), WrapContents = false };
+        var links = new FlowLayoutPanel { Location = new Point(20, 262), Size = new Size(440, 28), WrapContents = false };
         links.Controls.Add(MakeLink("User manual", MainForm.ManualUrl));
         links.Controls.Add(MakeLink("GitHub", MainForm.RepoUrl));
         links.Controls.Add(MakeLink("Releases", MainForm.RepoUrl + "/releases"));
@@ -61,7 +61,7 @@ internal sealed class AboutForm : Form
         {
             Text = "MIT License · © 2026 stumarti · Fake emails use reserved example domains.",
             AutoSize = true,
-            Location = new Point(24, 258),
+            Location = new Point(24, 296),
             ForeColor = Muted,
             Font = new Font("Segoe UI", 8.5F),
         };
@@ -71,7 +71,7 @@ internal sealed class AboutForm : Form
             Text = "OK",
             DialogResult = DialogResult.OK,
             Size = new Size(88, 30),
-            Location = new Point(348, 286),
+            Location = new Point(368, 326),
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(124, 58, 237),
             ForeColor = Color.White,
