@@ -264,27 +264,33 @@ internal sealed class PreviewBox : Control
         int pad = (int)(12 * s);
         int y = (int)(8 * s);
         using var small = new Font(Font.FontFamily, 7.5F, FontStyle.Bold);
-        int half = (Height - (int)(8 * s)) / 2;
+        int half = (Height - (int)(4 * s)) / 2;
         Block("REAL", _real, _realSpans, Color.FromArgb(255, 214, 214), pad, y);
         Block("FAKE", _fake, _fakeSpans, Color.FromArgb(196, 241, 210), pad, y + half);
 
         void Block(string label, string text, IReadOnlyList<Fakeify.Core.TextSpan> spans, Color highlight, int x, int top)
         {
             TextRenderer.DrawText(g, label, small, new Point(x - 2, top), LevelColors.Muted);
-            int lineH = _mono.Height;
-            int charW = TextRenderer.MeasureText(g, "MMMMMMMMMM", _mono, Size.Empty, TextFormatFlags.NoPadding).Width / 10;
-            int ly = top + (int)(16 * s);
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            int lineH = _mono.Height + (int)(3 * s);
+            int ly = top + (int)(18 * s);
             int offset = 0;
             using var hb = new SolidBrush(highlight);
+            int Measure(string t) => t.Length == 0 ? 0 : TextRenderer.MeasureText(g, t, _mono, new Size(int.MaxValue, lineH), flags).Width;
             foreach (var line in text.Split('\n'))
             {
                 foreach (var sp in spans)
                 {
-                    int a = Math.Max(sp.Start, offset), b = Math.Min(sp.End, offset + line.Length);
-                    if (b > a) g.FillRectangle(hb, x + (a - offset) * charW, ly, (b - a) * charW, lineH);
+                    int a = Math.Max(sp.Start, offset) - offset, b = Math.Min(sp.End, offset + line.Length) - offset;
+                    if (b > a)
+                    {
+                        // Measure the real text up to each end so the highlight sits exactly behind the value.
+                        int x1 = x + Measure(line[..a]), x2 = x + Measure(line[..b]);
+                        g.FillRectangle(hb, x1, ly, x2 - x1, _mono.Height + (int)(1 * s));
+                    }
                 }
                 var clip = new Rectangle(x, ly, Width - x - pad / 2, lineH);
-                TextRenderer.DrawText(g, line, _mono, clip, LevelColors.Text, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                TextRenderer.DrawText(g, line, _mono, clip, LevelColors.Text, flags | TextFormatFlags.EndEllipsis);
                 ly += lineH;
                 offset += line.Length + 1;
             }
@@ -358,17 +364,17 @@ internal sealed class AggressivenessPanel : UserControl
         var hint = new Label
         {
             Text = "Pick a level, or flip any switch on the right to make your own mix.",
-            AutoSize = false, Size = new Size(leftW, 20), ForeColor = LevelColors.Muted, Location = new Point(left, 44), Font = new Font(Font.FontFamily, 8.75F),
+            AutoSize = false, Size = new Size(leftW, 36), ForeColor = LevelColors.Muted, Location = new Point(left, 44), Font = new Font(Font.FontFamily, 8.75F),
         };
-        _picker = new LevelPicker { Location = new Point(left - 12, 72), Width = leftW + 24 };
+        _picker = new LevelPicker { Location = new Point(left - 12, 80), Width = leftW + 24 };
         _picker.LevelChanged += (_, _) =>
         {
             if (_picker.Level is int l) { Aggressiveness.Apply(Options, l); Changed(); }
         };
-        _levelName = new Label { AutoSize = true, Location = new Point(left, 142), Font = new Font(Font.FontFamily, 10.5F, FontStyle.Bold) };
-        _description = new Label { AutoSize = false, Size = new Size(leftW, 64), Location = new Point(left, 166), ForeColor = Color.FromArgb(60, 58, 74) };
-        var previewLabel = new Label { Text = "Preview", AutoSize = true, Location = new Point(left, 238), Font = new Font(Font, FontStyle.Bold), ForeColor = LevelColors.Text };
-        _preview = new PreviewBox { Location = new Point(left, 262), Size = new Size(leftW, 272), Font = Font };
+        _levelName = new Label { AutoSize = true, Location = new Point(left, 148), Font = new Font(Font.FontFamily, 10.5F, FontStyle.Bold) };
+        _description = new Label { AutoSize = false, Size = new Size(leftW, 64), Location = new Point(left, 172), ForeColor = Color.FromArgb(60, 58, 74) };
+        var previewLabel = new Label { Text = "Preview", AutoSize = true, Location = new Point(left, 244), Font = new Font(Font, FontStyle.Bold), ForeColor = LevelColors.Text };
+        _preview = new PreviewBox { Location = new Point(left, 268), Size = new Size(leftW, 266), Font = Font };
         Controls.AddRange(new Control[] { title, hint, _picker, _levelName, _description, previewLabel, _preview });
 
         // ── Right column: switches by level ────────────────────
