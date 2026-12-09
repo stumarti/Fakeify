@@ -220,6 +220,7 @@ public sealed class MainForm : Form
             ApiKey = _settings.ServerApiKey,
             AllowPrivate = _settings.ServerAllowPrivate,
             AllowRemote = _settings.ServerAllowRemote,
+            Options = _settings.Server,
         };
         _server.OptionsProvider = () => CurrentOptions();
         _server.EntrySelected += ShowServerEntry;
@@ -590,6 +591,7 @@ public sealed class MainForm : Form
         _settings.ServerApiKey = _server.ApiKey;
         _settings.ServerAllowPrivate = _server.AllowPrivate;
         _settings.ServerAllowRemote = _server.AllowRemote;
+        _settings.Server = _server.Options;
         _settings.Save();
     }
 

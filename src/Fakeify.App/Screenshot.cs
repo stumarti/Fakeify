@@ -70,6 +70,30 @@ internal static class Screenshot
 
             try
             {
+                var demo = new ServerOptions { ProxyMode = true, WindowsLogin = true, WindowsLoginHosts = "intranet, *.corp.example.com" };
+                demo.SavedLogins = new List<Fakeify.Proxy.SiteCredential>
+                {
+                    new() { Site = "api.example.com", Kind = Fakeify.Proxy.SiteCredentialKind.Bearer, Secret = "demo" },
+                    new() { Site = "*.corp.example.com", Kind = Fakeify.Proxy.SiteCredentialKind.WindowsLogin },
+                };
+                using var settings = new ServerSettingsForm(demo, running: false) { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
+                settings.Show(form);
+                var tabs = settings.Controls.OfType<TabControl>().First();
+                foreach (var (index, suffix) in new[] { (0, "-settings-connection"), (1, "-settings-signin"), (2, "-settings-proxy") })
+                {
+                    tabs.SelectedIndex = index;
+                    Pump(400);
+                    Save(settings, Sibling(suffix));
+                }
+                settings.Close();
+            }
+            catch (Exception ex)
+            {
+                File.AppendAllText(path + ".error.txt", "Settings screenshot: " + ex);
+            }
+
+            try
+            {
                 using var about = new AboutForm { StartPosition = FormStartPosition.Manual, Location = new Point(60, 60) };
                 about.Show(form);
                 Pump(500);

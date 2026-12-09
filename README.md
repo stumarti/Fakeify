@@ -23,6 +23,7 @@
 
 | | What | Get it |
 |---|---|---|
+| 📦 | **Windows installer** — everything below in one go, no admin rights needed. | `Fakeify-Setup-<version>.exe` from [Releases](../../releases) |
 | 🪟 | **Windows app** — paste, click, copy. | `Fakeify.exe` from [Releases](../../releases) |
 | 🧩 | **VS Code extension** — fakeify a selection or file from the right-click menu. | `fakeify-vscode-<platform>.vsix` from [Releases](../../releases) |
 | 🌐 | **Web service for agents** — call live URLs *through* Fakeify and get faked responses. | `fakeify-server-*` from [Releases](../../releases) or Docker |
@@ -138,6 +139,12 @@ Example agent instruction:
 
 **Query options:** `seed=42` reproducible output · `consistent=false` · `format=json|csv|xml|…` to force a format · `envelope=json`.
 **Response headers:** `X-Fakeify-Format`, `X-Fakeify-Replaced`, `X-Fakeify-Upstream-Status`.
+
+**Proxy mode and credentials** — agents can also use Fakeify as a regular HTTP/HTTPS proxy (`HTTPS_PROXY=http://127.0.0.1:5578`;
+HTTPS is faked with a local Fakeify certificate you trust explicitly, and never tunnelled through unfaked). Fakeify goes out
+through your system or company proxy, logging in as you, can sign in to intranet sites with your Windows login, passes the
+agent's own auth and cookies, and can add saved per-site tokens or passwords (encrypted with your Windows account).
+See the [manual](docs/MANUAL.md#proxy-mode--agents-use-fakeify-as-their-proxy).
 
 **Safety defaults**
 

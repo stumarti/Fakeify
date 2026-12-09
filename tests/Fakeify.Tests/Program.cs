@@ -88,7 +88,38 @@ Check("bool stays bool", vf.Fake("true") is "true" or "false");
 Check("null kept", vf.Fake("null") == "null");
 Check("product under a name key is not a person", !Data_IsPerson(vf.Fake("Leather-bound journal", "name")));
 Check("person under a name key stays a person", Data_IsPerson(vf.Fake("Jonathan Harker", "name")));
+Check("emails inside text stay on example domains", System.Text.RegularExpressions.Regex.IsMatch(vf.Fake("Kenneth Reitz <me@kennethreitz.org>", "author_email"), @"<[^@\s]+@(example\.(com|org|net)|[a-z]+\.test|sample\.io|fakemail\.dev)>$"));
 Check("consistent mapping", vf.Fake("same@x.com", "email") == vf.Fake("same@x.com", "email"));
+
+// Saved logins: which sites they go to.
+{
+    var api = new Fakeify.Proxy.SiteCredential { Site = "api.example.com" };
+    var wild = new Fakeify.Proxy.SiteCredential { Site = "*.corp.example.com" };
+    var prefix = new Fakeify.Proxy.SiteCredential { Site = "https://api.example.com/v2/" };
+    Check("login: exact host", api.Matches(new Uri("https://api.example.com/x")) && !api.Matches(new Uri("https://evil-api.example.com/")) && !api.Matches(new Uri("https://api.example.com.evil.net/")));
+    Check("login: wildcard host", wild.Matches(new Uri("http://wiki.corp.example.com/")) && wild.Matches(new Uri("http://corp.example.com/")) && !wild.Matches(new Uri("http://corp.example.com.evil.net/")));
+    Check("login: URL prefix", prefix.Matches(new Uri("https://api.example.com/v2/users")) && !prefix.Matches(new Uri("https://api.example.com/v1/users")) && !prefix.Matches(new Uri("http://api.example.com/v2/users")));
+    Environment.SetEnvironmentVariable("FAKEIFY_TEST_SECRET", "s3cret");
+    Check("login: env: secrets", new Fakeify.Proxy.SiteCredential { Secret = "env:FAKEIFY_TEST_SECRET" }.ResolvedSecret == "s3cret");
+    var round = Fakeify.Proxy.SiteCredential.Deserialize(Fakeify.Proxy.SiteCredential.Serialize(new[] { new Fakeify.Proxy.SiteCredential { Site = "a.b", Kind = Fakeify.Proxy.SiteCredentialKind.Header, Name = "X-Api-Key", Secret = "k" } }));
+    Check("login: JSON round trip", round.Count == 1 && round[0].Kind == Fakeify.Proxy.SiteCredentialKind.Header && round[0].Name == "X-Api-Key");
+}
+
+// Local certificate authority (used to fake HTTPS in proxy mode).
+{
+    string dir = Path.Combine(Path.GetTempPath(), "fakeify-ca-test-" + Guid.NewGuid().ToString("N"));
+    var ca = Fakeify.Proxy.CertificateAuthority.LoadOrCreate(Path.Combine(dir, "ca.pfx"));
+    var leaf = ca.IssueFor("api.example.com");
+    using var chain = new System.Security.Cryptography.X509Certificates.X509Chain();
+    chain.ChainPolicy.TrustMode = System.Security.Cryptography.X509Certificates.X509ChainTrustMode.CustomRootTrust;
+    chain.ChainPolicy.CustomTrustStore.Add(ca.Root);
+    chain.ChainPolicy.RevocationMode = System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck;
+    Check("CA: site certificate chains to the Fakeify root", chain.Build(leaf) && leaf.HasPrivateKey);
+    Check("CA: site certificate names the host", leaf.GetNameInfo(System.Security.Cryptography.X509Certificates.X509NameType.DnsName, false) == "api.example.com");
+    Check("CA: reloads the same root", Fakeify.Proxy.CertificateAuthority.LoadOrCreate(Path.Combine(dir, "ca.pfx")).Root.Thumbprint == ca.Root.Thumbprint);
+    Check("CA: PEM export", ca.ExportPem().StartsWith("-----BEGIN CERTIFICATE-----"));
+    Directory.Delete(dir, true);
+}
 
 // Aggressiveness.
 {

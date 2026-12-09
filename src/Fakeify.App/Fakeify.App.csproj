@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Encrypts saved logins and the proxy password with the current Windows account (DPAPI). -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Fakeify.Proxy\Fakeify.Proxy.csproj" />
   </ItemGroup>
 
