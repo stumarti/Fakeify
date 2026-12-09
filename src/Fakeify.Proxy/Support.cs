@@ -20,6 +20,12 @@ public sealed class ProxySettings
     public long MaxBytes { get; init; } = 10 * 1024 * 1024;
     public int TimeoutSeconds { get; init; } = 30;
 
+    /// <summary>When set (the Windows app), supplies the current switches for requests that don't pass ?level=.</summary>
+    public Func<Fakeify.Core.FakeOptions>? OptionsProvider { get; init; }
+
+    /// <summary>Default aggressiveness for requests that don't pass ?level= (1–5).</summary>
+    public int Level { get; init; } = Fakeify.Core.Aggressiveness.Default;
+
     public bool HostAllowed(string host) =>
         AllowedHosts.Length == 0 || AllowedHosts.Any(p =>
             p.StartsWith("*.") ? host.EndsWith(p[1..], StringComparison.OrdinalIgnoreCase) || host.Equals(p[2..], StringComparison.OrdinalIgnoreCase)
@@ -44,6 +50,7 @@ public sealed class ProxySettings
             AllowPrivate = Get("ALLOW_PRIVATE") is "1" or "true" or "True" or "yes",
             MaxBytes = long.TryParse(Get("MAX_BYTES"), out var mb) ? mb : 10 * 1024 * 1024,
             TimeoutSeconds = int.TryParse(Get("TIMEOUT"), out var t) ? t : 30,
+            Level = int.TryParse(Get("LEVEL"), out var lv) ? Math.Clamp(lv, 1, 5) : Fakeify.Core.Aggressiveness.Default,
         };
     }
 }
@@ -139,6 +146,8 @@ internal static class ProxyHelp
               seed=42          reproducible output
               consistent=false don't map repeated values to the same fake value
               keys=fake        also fake keys that are data (emails, IDs, UUIDs…)
+              level=1..5       aggressiveness: 1 Light, 2 Gentle, 3 Balanced, 4 Aggressive, 5 Maximum
+              replaceAllWords=on, renameAllKeys=on, …   flip single switches (see the manual)
               format=json      force a format (json, jsonl, xml, html, csv, tsv, yaml, env, sql, md, query, text)
               envelope=json    return an object with url, status, contentType, format, replaced and body as JSON
 

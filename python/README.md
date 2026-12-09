@@ -33,6 +33,7 @@ fakeify_file("customers.csv", out="fake.csv")       # format from the extension
 fakeify(data, seed=42)                              # reproducible
 fakeify(rows, consistent=False)                     # don't map repeated values to the same fake
 fakeify({"sarah@corp.com": {...}}, preserve_keys=False)  # also fake keys that are data
+fakeify(data, level=5)                              # aggressiveness: 1 Light … 5 Maximum (or "maximum")
 r = fakeify_detailed(text); r.format, r.replaced    # what was detected and how much changed
 ```
 

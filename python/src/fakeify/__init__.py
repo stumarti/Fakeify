@@ -34,6 +34,7 @@ __all__ = [
     "FakeifyError",
     "FakeifyNotFound",
     "FORMATS",
+    "LEVELS",
 ]
 __version__ = "1.0.0"
 
@@ -76,6 +77,7 @@ def fakeify(
     seed: Optional[int] = None,
     consistent: bool = True,
     preserve_keys: bool = True,
+    level: Optional[int] = None,
     cli: Union[str, Sequence[str], None] = None,
     server: Optional[str] = None,
     api_key: Optional[str] = None,
@@ -89,13 +91,16 @@ def fakeify(
     ``seed`` makes the output reproducible. With ``consistent=True`` (default) the same real value always
     maps to the same fake value, so IDs and emails still line up across records. Keys are never changed unless
     ``preserve_keys=False``, which also fakes keys that are data (e.g. a dict keyed by email address).
+
+    ``level`` sets the aggressiveness: 1 Light, 2 Gentle, 3 Balanced (default), 4 Aggressive, 5 Maximum
+    (Maximum replaces all text including every key; the structure is kept).
     """
     if isinstance(data, (dict, list)):
         text = json.dumps(data, ensure_ascii=False)
-        result = fakeify_detailed(text, format or "json", seed=seed, consistent=consistent, preserve_keys=preserve_keys,
+        result = fakeify_detailed(text, format or "json", seed=seed, consistent=consistent, preserve_keys=preserve_keys, level=level,
                                   cli=cli, server=server, api_key=api_key, timeout=timeout)
         return json.loads(result.output)
-    return fakeify_text(data, format, seed=seed, consistent=consistent, preserve_keys=preserve_keys,
+    return fakeify_text(data, format, seed=seed, consistent=consistent, preserve_keys=preserve_keys, level=level,
                         cli=cli, server=server, api_key=api_key, timeout=timeout)
 
 
@@ -121,6 +126,7 @@ def fakeify_detailed(
     seed: Optional[int] = None,
     consistent: bool = True,
     preserve_keys: bool = True,
+    level: Optional[int] = None,
     cli: Union[str, Sequence[str], None] = None,
     server: Optional[str] = None,
     api_key: Optional[str] = None,
@@ -138,8 +144,23 @@ def fakeify_detailed(
 
     server = server or os.environ.get("FAKEIFY_SERVER")
     if server and cli is None:
-        return _via_server(data, format, seed, consistent, preserve_keys, server, api_key or os.environ.get("FAKEIFY_API_KEY"), timeout)
-    return _via_cli(data, format, seed, consistent, preserve_keys, cli, timeout)
+        return _via_server(data, format, seed, consistent, preserve_keys, level, server, api_key or os.environ.get("FAKEIFY_API_KEY"), timeout)
+    return _via_cli(data, format, seed, consistent, preserve_keys, level, cli, timeout)
+
+
+#: Aggressiveness levels.
+LEVELS = {1: "Light", 2: "Gentle", 3: "Balanced", 4: "Aggressive", 5: "Maximum"}
+
+
+def _check_level(level) -> int:
+    if isinstance(level, str):
+        names = {v.lower(): k for k, v in LEVELS.items()}
+        if level.lower() in names:
+            return names[level.lower()]
+        level = int(level)
+    if level not in LEVELS:
+        raise ValueError("level must be 1-5 (Light, Gentle, Balanced, Aggressive, Maximum)")
+    return int(level)
 
 
 # ───────────────────────────── backends ─────────────────────────────
@@ -163,7 +184,7 @@ def find_cli(cli: Union[str, Sequence[str], None] = None) -> list:
     )
 
 
-def _via_cli(data, format, seed, consistent, preserve_keys, cli, timeout) -> FakeifyResult:
+def _via_cli(data, format, seed, consistent, preserve_keys, level, cli, timeout) -> FakeifyResult:
     cmd = find_cli(cli) + ["--json"]
     if format and format.lower() != "auto":
         cmd += ["--format", format]
@@ -173,6 +194,8 @@ def _via_cli(data, format, seed, consistent, preserve_keys, cli, timeout) -> Fak
         cmd.append("--no-consistent")
     if not preserve_keys:
         cmd.append("--fake-keys")
+    if level is not None:
+        cmd += ["--level", str(_check_level(level))]
     try:
         proc = subprocess.run(cmd, input=data.encode("utf-8"), capture_output=True, timeout=timeout)
     except FileNotFoundError as e:
@@ -193,7 +216,7 @@ def _via_cli(data, format, seed, consistent, preserve_keys, cli, timeout) -> Fak
     return FakeifyResult(payload["output"], payload.get("format", ""), int(payload.get("replaced", 0)), payload.get("warning"))
 
 
-def _via_server(data, format, seed, consistent, preserve_keys, server, api_key, timeout) -> FakeifyResult:
+def _via_server(data, format, seed, consistent, preserve_keys, level, server, api_key, timeout) -> FakeifyResult:
     query = {}
     if format and format.lower() != "auto":
         query["format"] = format
@@ -203,6 +226,8 @@ def _via_server(data, format, seed, consistent, preserve_keys, server, api_key, 
         query["consistent"] = "false"
     if not preserve_keys:
         query["keys"] = "fake"
+    if level is not None:
+        query["level"] = str(_check_level(level))
     url = server.rstrip("/") + "/fakeify" + ("?" + urllib.parse.urlencode(query) if query else "")
     req = urllib.request.Request(url, data=data.encode("utf-8"), method="POST",
                                  headers={"Content-Type": "text/plain; charset=utf-8"})

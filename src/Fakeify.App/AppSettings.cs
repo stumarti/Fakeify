@@ -11,6 +11,24 @@ internal sealed class AppSettings
     public bool AutoCopy { get; set; } = true;
     public bool Live { get; set; } = true;
     public bool KeepKeys { get; set; } = true;
+
+    /// <summary>Aggressiveness switch states by id (null = use Balanced, plus the older Consistent/KeepKeys settings).</summary>
+    public Dictionary<string, bool>? Switches { get; set; }
+
+    public Fakeify.Core.FakeOptions ToFakeOptions()
+    {
+        var o = new Fakeify.Core.FakeOptions { ConsistentValues = Consistent, PreserveKeys = KeepKeys };
+        if (Switches != null)
+            foreach (var (id, on) in Switches) Fakeify.Core.Aggressiveness.TrySet(o, id, on);
+        return o;
+    }
+
+    public void FromFakeOptions(Fakeify.Core.FakeOptions o)
+    {
+        Switches = Fakeify.Core.Aggressiveness.Switches.ToDictionary(s => s.Id, s => s.Get(o));
+        Consistent = o.ConsistentValues;
+        KeepKeys = o.PreserveKeys;
+    }
     public bool ServerPanelOpen { get; set; }
     public int ServerPort { get; set; } = 5577;
     public string ServerApiKey { get; set; } = "";

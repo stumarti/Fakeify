@@ -29,6 +29,9 @@ internal sealed class ServerPanel : UserControl
     public event Action<bool>? RunningChanged;
 
     public bool IsRunning => _host != null;
+
+    /// <summary>Gives the server the app's current aggressiveness switches.</summary>
+    public Func<Fakeify.Core.FakeOptions>? OptionsProvider { get; set; }
     public string? BaseUrl => _host?.BaseUrl;
 
     public int Port { get => (int)_port.Value; set => _port.Value = Math.Clamp(value, (int)_port.Minimum, (int)_port.Maximum); }
@@ -150,6 +153,7 @@ internal sealed class ServerPanel : UserControl
             Urls = $"http://{(AllowRemote ? "0.0.0.0" : "127.0.0.1")}:{Port}",
             ApiKey = ApiKey.Length > 0 ? ApiKey : null,
             AllowPrivate = AllowPrivate,
+            OptionsProvider = OptionsProvider == null ? null : () => (FakeOptionsFromUi() ?? new Fakeify.Core.FakeOptions()),
         };
         ProxyHost? host = null;
         try
@@ -207,6 +211,15 @@ internal sealed class ServerPanel : UserControl
         if (_log.Items.Count == 0) return;
         _log.Items[0].Selected = true;
         _log.Items[0].Focused = true;
+    }
+
+    // Called from server threads: read the switches on the UI thread.
+    private Fakeify.Core.FakeOptions? FakeOptionsFromUi()
+    {
+        var provider = OptionsProvider;
+        if (provider == null) return null;
+        if (!InvokeRequired) return provider();
+        try { return (Fakeify.Core.FakeOptions)Invoke(provider); } catch { return null; }
     }
 
     private Task ToggleAsync() => _host == null ? StartAsync() : StopAsync();

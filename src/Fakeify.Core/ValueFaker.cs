@@ -21,11 +21,17 @@ public sealed class ValueFaker
     /// <summary>When true, keys/headers/labels are never changed (see <see cref="FakeOptions.PreserveKeys"/>).</summary>
     public bool PreserveKeys { get; }
 
+    /// <summary>The options this faker was created with (aggressiveness switches etc.).</summary>
+    public FakeOptions Options { get; }
+
+    private readonly HashSet<string> _usedKeyNames = new(StringComparer.Ordinal);
+
     public ValueFaker(FakeOptions options)
     {
         _rng = options.Seed is int s ? new Random(s) : new Random();
         _consistent = options.ConsistentValues;
         PreserveKeys = options.PreserveKeys;
+        Options = options;
     }
 
     /// <summary>
@@ -34,12 +40,38 @@ public sealed class ValueFaker
     /// </summary>
     public string FakeKey(string key)
     {
-        if (PreserveKeys || !LooksLikeDataKey(key)) return key;
+        bool rename = Options.RenameAllKeys && key.Trim().Length > 0;
+        if (!rename && (PreserveKeys || !LooksLikeDataKey(key))) return key;
+        // Keys are always mapped consistently (even when values aren't), or the structure would fall apart.
         string cacheKey = "#key\u0001" + key;
-        if (_cache.TryGetValue(cacheKey, out var cached)) return cached;
-        string fake = LooksNumeric(key) ? FakeNumber(key, "id") : FakeString(key, "");
-        _cache[cacheKey] = fake;
-        return Count(key, fake);
+        if (_cache.TryGetValue(cacheKey, out var cached)) return Count(key, cached);
+        string fake = LooksLikeDataKey(key) ? (LooksNumeric(key) ? FakeNumber(key, "id") : FakeString(key, ""))
+                                            : RenameIdentifier(key);
+        // Two different keys must never end up with the same name.
+        string unique = fake;
+        for (int n = 2; !_usedKeyNames.Add(unique); n++) unique = fake + (fake.Contains('_') || fake.All(c => !char.IsUpper(c)) ? "_" : "") + n;
+        _cache[cacheKey] = unique;
+        return Count(key, unique);
+    }
+
+    /// <summary>first_name → maple_river, lastLogin → cedarBridge, Customer-ID → Amber-Lake: same style, same word count.</summary>
+    private string RenameIdentifier(string key)
+    {
+        var words = Regex.Matches(key, @"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+").Select(m => m.Value).ToList();
+        if (words.Count == 0) return CharShape(key);
+        var fresh = words.Select(w => w.All(char.IsDigit) ? DigitShape(w) : PickBySize(Data.Words.Where(x => x.Length >= 3).ToArray(), w.Length)).ToList();
+        // Re-apply the original separators and casing word by word.
+        var sb = new StringBuilder();
+        int pos = 0;
+        for (int i = 0; i < words.Count; i++)
+        {
+            int at = key.IndexOf(words[i], pos, StringComparison.Ordinal);
+            sb.Append(key, pos, at - pos);
+            sb.Append(MatchCase(words[i], fresh[i]));
+            pos = at + words[i].Length;
+        }
+        sb.Append(key, pos, key.Length - pos);
+        return sb.ToString();
     }
 
     public static bool LooksLikeDataKey(string key)
@@ -70,9 +102,10 @@ public sealed class ValueFaker
         string hint = NormalizeKey(key);
 
         // Numbers and booleans are not cached: mapping every "1" to the same value would look unnatural.
-        if (TryBool(core, out var b)) return Count(core, b);
+        if (TryBool(core, out var b)) return Options.ReplaceBooleans ? Count(core, b) : core;
         if (LooksNumeric(core))
         {
+            if (!Options.ReplaceSmallNumbers && !IsIdKey(hint) && Regex.IsMatch(core, @"^[+-]?(?:\d|10)$")) return core;
             // IDs are cached so foreign keys and WHERE clauses still line up.
             if (!_consistent || !IsIdKey(hint)) return Count(core, FakeNumber(core, key));
             string idKey = "#id\u0001" + core;
@@ -181,6 +214,7 @@ public sealed class ValueFaker
     /// <summary>Return a random boolean literal in the same spelling/case as the original.</summary>
     public string FakeBoolLiteral(string literal)
     {
+        if (!Options.ReplaceBooleans) return literal;
         TryBool(literal, out var r);
         return Count(literal, r);
     }
@@ -208,7 +242,7 @@ public sealed class ValueFaker
 
         // 2. Enum-like values (status, role, gender …): swap within the same group.
         var group = Data.EnumGroups.FirstOrDefault(g => g.Contains(v.ToLowerInvariant()));
-        if (group != null) return MatchCase(v, Pick(group));
+        if (group != null) return Options.ReplaceEnums ? MatchCase(v, Pick(group)) : v;
 
         // 3. Key-hint driven semantic fakes.
         var semantic = FakeByKey(v, hint);
@@ -219,7 +253,7 @@ public sealed class ValueFaker
         if (v.Length >= 20 && !v.Contains(' ') && RxTokenish.IsMatch(v)) return RandomFromCharset(v, null);
 
         // 5. Codes with digits ("INV-2024-0042", "AB12CD") → keep letters (usually a type prefix), new digits.
-        if (v.Any(char.IsDigit) && !v.Contains(' ')) return DigitShape(v);
+        if (v.Any(char.IsDigit) && !v.Contains(' ')) return Options.ReplaceCodePrefixes ? CharShape(v) : DigitShape(v);
 
         // 6. Two or three capitalised words with no other hint → probably a person's name.
         if (Regex.IsMatch(v, @"^[A-Z][a-z]+(?: [A-Z]\.?)? [A-Z][a-z]+(?:-[A-Z][a-z]+)?$") && IsNameyKey(hint))
@@ -356,6 +390,7 @@ public sealed class ValueFaker
                 var ext = Regex.Match(s, @"\.[A-Za-z0-9]{1,5}$").Value;
                 var stem = s[..^ext.Length];
                 if (stem.Length == 0) return s;
+                if (Options.ReplaceUrlShape) return (stem.All(char.IsDigit) ? DigitShape(stem) : stem.Any(char.IsDigit) ? CharShape(stem) : PickBySize(Data.Words, stem.Length)) + ext;
                 if (Regex.IsMatch(stem, @"^v\d+(\.\d+)*$")) return s;
                 if (stem.All(char.IsDigit)) return DigitShape(stem) + ext;
                 if (RxUuid.IsMatch(stem)) return FakeUuid(stem) + ext;
@@ -531,7 +566,9 @@ public sealed class ValueFaker
     private DateTime ShiftDate(DateTime dt)
     {
         // Somewhere within about ±2 years of the original, random time of day if it had one.
-        var shifted = dt.AddDays(_rng.Next(-730, 730));
+        var shifted = Options.DatesAnywhere
+            ? new DateTime(1970, 1, 1).AddDays(_rng.Next(0, 365 * 65)).Add(dt.TimeOfDay)
+            : dt.AddDays(_rng.Next(-730, 730));
         if (dt.TimeOfDay != TimeSpan.Zero || dt.Millisecond != 0)
             shifted = shifted.Date.AddSeconds(_rng.Next(0, 86400)).AddMilliseconds(dt.Millisecond == 0 ? 0 : _rng.Next(1, 1000));
         return shifted;
@@ -541,7 +578,7 @@ public sealed class ValueFaker
 
     private string FakeText(string v, bool useLorem = false)
     {
-        if (!useLorem && WordCount(v) >= 4) return FakeSentence(v);
+        if (!useLorem && WordCount(v) >= 4 && !Options.ReplaceAllWords) return FakeSentence(v);
         // Replace each word with a random word of similar length; keep case, punctuation, spacing and numbers' shape.
         return Regex.Replace(v, @"[\p{L}']+|\d+", m =>
         {
@@ -552,6 +589,10 @@ public sealed class ValueFaker
             return MatchCase(w, pool);
         });
     }
+
+    /// <summary>Free text in plain-text formats: with "replace every word" on, nothing readable is left.</summary>
+    public string FakeFreeText(string line) => PlainTextFaker.FakeTokens(line, this, gap => Regex.Replace(gap, @"[\p{L}']+", w =>
+        w.Value.Length == 1 && w.Value is "I" or "a" or "A" ? w.Value : Count(w.Value, MatchCase(w.Value, PickBySize(Data.Words, w.Value.Length)))));
 
     /// <summary>
     /// Longer free text: keep the sentence so it still reads naturally, but replace anything identifying —
@@ -645,7 +686,7 @@ public sealed class ValueFaker
     private string RandomFromCharset(string v, string? charset)
     {
         var pfx = Regex.Match(v, @"^(?:[a-z]{2,6}[_-](?:live|test|prod|dev)?[_-]?|[A-Z]{2,5}[_-])(?=[A-Za-z0-9]{12,})");
-        if (pfx.Success && pfx.Length < v.Length) return pfx.Value + RandomFromCharset(v[pfx.Length..], charset);
+        if (pfx.Success && pfx.Length < v.Length && !Options.ReplaceCodePrefixes) return pfx.Value + RandomFromCharset(v[pfx.Length..], charset);
         if (charset == null)
         {
             var sb0 = new StringBuilder();
@@ -790,7 +831,8 @@ public sealed class ValueFaker
     private static readonly Regex RxCard = new(@"^\d{4}[ -]?\d{4,6}[ -]?\d{4,5}(?:[ -]?\d{1,4})?$", RegexOptions.Compiled);
     private static readonly Regex RxSsn = new(@"^\d{3}-\d{2}-\d{4}$", RegexOptions.Compiled);
     private static readonly Regex RxPhone = new(@"^\+?[\d\s().\-]{7,20}(?:\s*(?:x|ext\.?)\s*\d{1,5})?$", RegexOptions.Compiled);
-    private static readonly Regex RxMoney = new(@"^(?:[$€£¥₹₩]|[A-Z]{3}\s?)\s?-?\d[\d.,'\s]*$|^-?\d[\d.,'\s]*\s?(?:[$€£¥₹₩]|[A-Z]{3})$", RegexOptions.Compiled);
+    private const string Currencies = "USD|EUR|GBP|JPY|CAD|AUD|CHF|CNY|INR|NZD|SEK|NOK|DKK|PLN|MXN|BRL|ZAR|SGD|HKD|KRW";
+    private static readonly Regex RxMoney = new(@"^(?:[$€£¥₹₩]|(?:" + Currencies + @")\s?)\s?-?\d[\d.,'\s]*$|^-?\d[\d.,'\s]*\s?(?:[$€£¥₹₩]|" + Currencies + ")$", RegexOptions.Compiled);
     private static readonly Regex RxJwt = new(@"^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}$", RegexOptions.Compiled);
     private static readonly Regex RxHex = new(@"^[0-9a-fA-F]+$", RegexOptions.Compiled);
     private static readonly Regex RxTokenish = new(@"^[A-Za-z0-9+/=_\-]+$", RegexOptions.Compiled);

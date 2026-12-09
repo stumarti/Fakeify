@@ -10,7 +10,7 @@ a bug report or a demo without showing the real thing.
 
 1. [Install](#1-install)
 2. [The Windows app](#2-the-windows-app)
-3. [Options](#3-options)
+3. [Options](#3-options) · [Aggressiveness](#aggressiveness)
 4. [Seeing what changed](#4-seeing-what-changed)
 5. [The agent server](#5-the-agent-server)
 6. [VS Code extension](#6-vs-code-extension)
@@ -72,6 +72,7 @@ The window has four parts, top to bottom:
 |---|---|
 | **Format** | *Auto-detect* (default) works out the format by itself. Pick a format if the guess is wrong — for example a CSV that only has one column. |
 | **View** | *Side by side* (default), *Real data only* or *Fake data only*. Single views give you the full width for wide data. |
+| **Aggressiveness** | From *Light* to *Maximum* — see [below](#aggressiveness). |
 | **Live fakeify** | Fakeify automatically on paste and a moment after you stop typing. Turn it off to only fakeify when you click a button. Live updates while you type never overwrite your clipboard. |
 | **Highlight** | Colour every replaced value (see [section 4](#4-seeing-what-changed)). |
 | **Keep keys** | On (default): keys, property names, nested keys and column headers are **never** changed. Off: keys that are themselves data — emails, IDs like `C-5521`, UUIDs, dates, IPs, phone numbers — are faked too (for example `{"sarah@corp.com": {...}}` becomes `{"lreed@example.org": {...}}`). Ordinary names like `first_name` are always kept. |
@@ -79,6 +80,37 @@ The window has four parts, top to bottom:
 | **Auto-copy** | Put the fake version on your clipboard straight after **Paste & Fakeify**, **Fakeify** or a paste. |
 
 Your choices are remembered the next time you open Fakeify.
+
+### Aggressiveness
+
+Click the **Aggressiveness** button in the options bar (the five coloured bars). Drag or click along the line to pick a
+level, or flip individual switches. Higher levels switch more of them on; any hand-made mix shows as **Custom**.
+
+![Aggressiveness panel](screenshot-aggressiveness.png)
+
+| Level | What changes |
+|---|---|
+| **1 · Light** | Only personal and identifying values: names, emails, phones, addresses, IDs, dates, money, free-text names. Statuses, flags, small numbers, code prefixes and sentence wording stay. |
+| **2 · Gentle** | + statuses and categories are swapped (`active` → `pending`). |
+| **3 · Balanced** *(default)* | + booleans and small numbers (0/1 flags, counts) change too. |
+| **4 · Aggressive** | + every occurrence gets its own fake value, every word in sentences is replaced, code prefixes and URL paths change, dates can move anywhere, and keys that are data (emails, IDs) are faked. |
+| **5 · Maximum** | + every key, property name, column header and XML element name is renamed. Nothing readable from the original is left — only the structure. |
+
+| Switch | On from |
+|---|---|
+| Replace statuses and categories | Gentle |
+| Replace true / false | Balanced |
+| Replace small numbers and flags | Balanced |
+| Different fake for every occurrence *(the opposite of consistent values)* | Aggressive |
+| Replace every word in sentences | Aggressive |
+| Replace code prefixes (`ORD-`, `sk_test_`) | Aggressive |
+| Replace URL paths and versions | Aggressive |
+| Move dates anywhere (1970–2035) | Aggressive |
+| Fake keys that are data | Aggressive |
+| Rename every key and header | Maximum |
+
+Renamed keys are always consistent (the same key gets the same new name everywhere), so the structure still holds together
+even when values aren't consistent. The agent server started from the app uses the same aggressiveness.
 
 ## 4. Seeing what changed
 
@@ -122,7 +154,7 @@ http://127.0.0.1:5577/proxy/https://api.example.com/users/42
 - Alternative form: `http://127.0.0.1:5577/fetch?url=https://api.example.com/users/42&method=GET`
 - Fake something you already have: `POST http://127.0.0.1:5577/fakeify` with the data as the body.
 - Add `?envelope=json` to get one JSON object with `status`, `contentType`, `format`, `replaced` and `body` — useful for agents that can't see response headers.
-- Add `?seed=42` for the same fake values every time, `?consistent=false` to turn off consistent values, `?keys=fake` to also fake data-like keys, or `?format=csv` to force a format.
+- Add `?level=1`…`?level=5` to choose the aggressiveness (or single switches like `?replaceAllWords=on`). Add `?seed=42` for the same fake values every time, `?consistent=false` to turn off consistent values, `?keys=fake` to also fake data-like keys, or `?format=csv` to force a format.
 
 ### The request log
 
@@ -178,6 +210,9 @@ cat dump.sql | fakeify -f sql          # read from a pipe, force a format
 fakeify data.csv -s 42                 # same fake values every time
 fakeify --json < input.txt             # machine-readable: {"output", "format", "replaced", "warning"}
 fakeify --fake-keys data.json          # also fake keys that are data (emails, IDs…)
+fakeify -l 5 data.json                 # aggressiveness 1 Light … 5 Maximum (default 3)
+fakeify -l 2 --set replaceAllWords=on  # a level plus individual switches
+fakeify --list-switches
 fakeify --list-formats
 fakeify --help
 ```
@@ -209,6 +244,7 @@ docker run -p 5577:5577 -e FAKEIFY_API_KEY=s3cret fakeify-server
 | Allow private targets | `--allow-private` | `FAKEIFY_ALLOW_PRIVATE` | `false` |
 | Max body size (bytes) | `--max-bytes` | `FAKEIFY_MAX_BYTES` | 10485760 |
 | Upstream timeout (s) | `--timeout` | `FAKEIFY_TIMEOUT` | 30 |
+| Default aggressiveness | `--level` | `FAKEIFY_LEVEL` | 3 |
 
 Each request is printed to the console. Open `http://127.0.0.1:5577/` in a browser for a short help page.
 
@@ -233,7 +269,8 @@ def test_parser(fakeify):
     rows = fakeify(load("customers.json"))
 ```
 
-`pytest --fakeify-seed 7` gives every test different (but still stable) data; `pytest --fakeify-random` gives new data every run.
+`pytest --fakeify-seed 7` gives every test different (but still stable) data; `pytest --fakeify-random` gives new data every run;
+`pytest --fakeify-level 5` fakes at Maximum. In code: `fakeify(data, level=5)` or `level="maximum"`.
 
 ## 9. Supported formats
 

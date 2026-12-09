@@ -90,6 +90,36 @@ Check("product under a name key is not a person", !Data_IsPerson(vf.Fake("Leathe
 Check("person under a name key stays a person", Data_IsPerson(vf.Fake("Jonathan Harker", "name")));
 Check("consistent mapping", vf.Fake("same@x.com", "email") == vf.Fake("same@x.com", "email"));
 
+// Aggressiveness.
+{
+    Check("default options are level 3 (Balanced)", Aggressiveness.LevelOf(new FakeOptions()) == 3);
+    for (int level = 1; level <= 5; level++)
+        Check($"level {level} round-trips", Aggressiveness.LevelOf(Aggressiveness.ForLevel(level)) == level);
+    var custom = Aggressiveness.ForLevel(2); custom.RenameAllKeys = true;
+    Check("a hand-picked mix is Custom", Aggressiveness.LevelOf(custom) == null);
+
+    string real = File.ReadAllText(Path.Combine(samples, "customers.json"));
+    var light = FakeEngine.Fakeify(real, DataFormat.Auto, Aggressiveness.ForLevel(1, 3)).Output;
+    Check("Light keeps statuses and booleans", light.Contains("\"status\": \"active\"") && light.Contains("\"is_active\": true") && light.Contains("\"total\": 1"));
+    var max = FakeEngine.Fakeify(real, DataFormat.Auto, Aggressiveness.ForLevel(5, 3)).Output;
+    Check("Maximum renames every key", JsonOk(max) && !new[] { "customers", "first_name", "email", "address", "city" }.Any(k => max.Contains("\"" + k + "\"")));
+    Check("Maximum keeps the structure", max.Split('\n').Length == real.Split('\n').Length && max.Contains("null"));
+
+    foreach (var file in expected.Keys)
+    {
+        string input = File.ReadAllText(Path.Combine(samples, file));
+        for (int level = 1; level <= 5; level++)
+        {
+            var r = FakeEngine.Fakeify(input, DataFormat.Auto, Aggressiveness.ForLevel(level, 11));
+            bool ok = r.Warning == null && r.Output.Split('\n').Length == input.Split('\n').Length;
+            if (expected[file] == DataFormat.Json) ok &= JsonOk(r.Output);
+            if (expected[file] == DataFormat.Xml) ok &= XmlOk(r.Output);
+            if (!ok) Check($"{file} at level {level}", false);
+        }
+    }
+    Check("every sample works at every level", true);
+}
+
 // Keys.
 {
     var keep = FakeEngine.Fakeify("{\"sarah@corp.com\": {\"id\": 1042}, \"first_name\": \"Bo\"}", DataFormat.Auto, new FakeOptions { Seed = 1 });
@@ -138,6 +168,8 @@ void Check(string name, bool ok)
     Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}");
     if (!ok) failures++;
 }
+
+static bool XmlOk(string s) { try { System.Xml.Linq.XDocument.Parse(s); return true; } catch { return false; } }
 
 static bool JsonOk(string s) { try { System.Text.Json.JsonDocument.Parse(s); return true; } catch { return false; } }
 

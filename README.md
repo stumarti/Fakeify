@@ -38,8 +38,7 @@
 - **Highlight changes** — every replaced value is coloured: red on the real side, green on the fake side. `F8` / `Shift+F8` jump between changes.
 - **View** — side by side (both sides scroll together), real data only, or fake data only (`Ctrl+1` / `Ctrl+2` / `Ctrl+3`).
 - **Auto-detects the format**, or pick one from the list.
-- **Keep keys** (on by default): keys, nested keys and column headers are never changed. Turn it off to also fake keys that are data, like an object keyed by email address.
-- **Consistent values** (on by default): the same real value always becomes the same fake value, so IDs, emails and foreign keys still line up across rows.
+- **Aggressiveness** — five levels from *Light* (only personal data changes) to *Maximum* (all text, including every key, is replaced — only the structure is left). Each level switches on more options, and every switch can be flipped by hand. At the default *Balanced* level keys are never changed and the same real value always becomes the same fake value, so IDs and emails still line up.
 - **Action bar / options bar** — the paste → fakeify → copy buttons are on top; format, view and options sit in their own bar underneath. **Manual** and **About** are on the right (F1 opens the manual).
 - **Agent server** — start the web service for agents right from the app (see below) and watch every request in a live log.
 - Drag a file onto the window to load it. Your choices are remembered between sessions.

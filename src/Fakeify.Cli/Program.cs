@@ -17,6 +17,8 @@ Console.OutputEncoding = new UTF8Encoding(false);
 string? file = null, outFile = null, formatName = null;
 int? seed = null;
 bool consistent = true, json = false, preserveKeys = true;
+int level = Aggressiveness.Default;
+var switches = new List<(string id, bool on)>();
 
 for (int i = 0; i < args.Length; i++)
 {
@@ -33,6 +35,22 @@ for (int i = 0; i < args.Length; i++)
             case "-o" or "--out": outFile = Next(); break;
             case "--no-consistent": consistent = false; break;
             case "--fake-keys": preserveKeys = false; break;
+            case "-l" or "--level": level = int.Parse(Next()); if (level is < 1 or > 5) throw new ArgumentException("--level must be 1-5"); break;
+            case "--set":
+            {
+                var kv = Next().Split('=', 2);
+                bool on = kv.Length < 2 || kv[1].Trim().ToLowerInvariant() is "1" or "true" or "on" or "yes";
+                if (!Aggressiveness.Switches.Any(s => s.Id.Equals(kv[0].Trim(), StringComparison.OrdinalIgnoreCase)))
+                    throw new ArgumentException($"Unknown switch '{kv[0]}'. Run 'fakeify --list-switches'.");
+                switches.Add((kv[0].Trim(), on));
+                break;
+            }
+            case "--list-switches":
+                foreach (var l in Aggressiveness.Levels) Console.WriteLine($"level {l.Level}  {l.Name,-10} {l.Description}");
+                Console.WriteLine();
+                foreach (var s in Aggressiveness.Switches)
+                    Console.WriteLine($"{s.Id,-22} on at level {Enumerable.Range(1, 5).First(n => Aggressiveness.IsOnAt(s.Id, n))}+  {s.Label}");
+                return 0;
             case "--json": json = true; break;
             case "--list-formats":
                 foreach (var kv in FakeEngine.DisplayNames) Console.WriteLine($"{kv.Key,-14} {kv.Value}");
@@ -76,7 +94,11 @@ catch (Exception ex)
 FakeResult result;
 try
 {
-    result = FakeEngine.Fakeify(input, format, new FakeOptions { Seed = seed, ConsistentValues = consistent, PreserveKeys = preserveKeys });
+    var options = Aggressiveness.ForLevel(level, seed);
+    if (!consistent) options.ConsistentValues = false;
+    if (!preserveKeys) options.PreserveKeys = false;
+    foreach (var (id, on) in switches) Aggressiveness.TrySet(options, id, on);
+    result = FakeEngine.Fakeify(input, format, options);
 }
 catch (Exception ex)
 {
@@ -125,6 +147,9 @@ static void PrintHelp() => Console.WriteLine("""
       -o, --out <file>      write to a file instead of stdout
           --no-consistent   don't map repeated values to the same fake value
           --fake-keys       also fake keys that are data (emails, IDs, UUIDs…); names are kept
+      -l, --level <1-5>     aggressiveness: 1 Light, 2 Gentle, 3 Balanced (default), 4 Aggressive, 5 Maximum
+          --set <switch>=on|off   flip one switch, e.g. --set replaceAllWords=on
+          --list-switches   show the levels and switches
           --json            print a JSON object {output, format, replaced, warning}
           --list-formats    show all formats
       -v, --version

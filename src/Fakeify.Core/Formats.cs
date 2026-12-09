@@ -134,7 +134,8 @@ internal static class XmlFaker
     public static string Fake(string input, ValueFaker f)
     {
         var doc = XDocument.Parse(input, LoadOptions.PreserveWhitespace);
-        foreach (var el in doc.Descendants().ToList())
+        var elements = doc.Descendants().ToList();
+        foreach (var el in elements)
         {
             foreach (var a in el.Attributes().ToList())
             {
@@ -145,6 +146,18 @@ internal static class XmlFaker
             {
                 if (string.IsNullOrWhiteSpace(t.Value)) continue;
                 t.Value = f.Fake(t.Value, el.Name.LocalName);
+            }
+        }
+
+        if (f.Options.RenameAllKeys)
+        {
+            // Rename after faking so the original names were used as hints. Namespaces are left alone.
+            foreach (var el in elements)
+            {
+                el.Name = el.Name.Namespace + f.FakeKey(el.Name.LocalName);
+                var attrs = el.Attributes().ToList();
+                if (attrs.Any(a => !a.IsNamespaceDeclaration && a.Name.Namespace == XNamespace.None))
+                    el.ReplaceAttributes(attrs.Select(a => a.IsNamespaceDeclaration || a.Name.Namespace != XNamespace.None ? a : new XAttribute(f.FakeKey(a.Name.LocalName), a.Value)));
             }
         }
 
@@ -304,7 +317,8 @@ internal static class CsvFaker
                 if (c > 0) sb.Append(delim);
                 var field = row[c];
                 string value = field.Value;
-                if (!(hasHeader && r == 0)) value = f.Fake(value, c < headers.Count ? headers[c] : null);
+                if (hasHeader && r == 0) value = f.FakeKey(value);
+                else value = f.Fake(value, c < headers.Count ? headers[c] : null);
                 bool quote = field.Quoted || value.Contains(delim) || value.Contains('"') || value.Contains('\n') || value.Contains('\r');
                 sb.Append(quote ? "\"" + value.Replace("\"", "\"\"") + "\"" : value);
             }
@@ -562,7 +576,14 @@ internal static class KeyValueFaker
 
             string key = m.Groups["key"].Value.Trim().Trim('"');
             string val = m.Groups["val"].Value;
-            sb.Append(line[..m.Groups["val"].Index]);
+            string newKey = f.FakeKey(key);
+            if (newKey != key)
+            {
+                var kg = m.Groups["key"];
+                string keyText = kg.Value.Replace(key, newKey);
+                sb.Append(line[..kg.Index]).Append(keyText).Append(line[(kg.Index + kg.Length)..m.Groups["val"].Index]);
+            }
+            else sb.Append(line[..m.Groups["val"].Index]);
 
             string vt = val.TrimStart();
             if (vt.StartsWith('[') || vt.StartsWith('{'))
@@ -701,7 +722,7 @@ internal static class MarkdownFaker
             if (i + 1 < lines.Count && RxSep.IsMatch(lines[i + 1]) && line.Contains('|'))
             {
                 headers = SplitRow(line).cells.Select(c => c.Trim()).ToList();
-                output.Add(line);
+                output.Add(f.Options.RenameAllKeys ? RenameHeader(line, f) : line);
                 continue;
             }
             if (RxSep.IsMatch(line)) { output.Add(line); continue; }
@@ -733,6 +754,21 @@ internal static class MarkdownFaker
         if (mt.Success) { trail = mt.Value; s = s[..mt.Index]; }
         var cells = Regex.Split(s, @"(?<!\\)\|").ToList();
         return (cells, lead, trail);
+    }
+
+    private static string RenameHeader(string line, ValueFaker f)
+    {
+        var (cells, lead, trail) = SplitRow(line);
+        for (int c = 0; c < cells.Count; c++)
+        {
+            string content = cells[c].Trim();
+            if (content.Length == 0) continue;
+            int l = cells[c].Length - cells[c].TrimStart().Length;
+            string renamed = f.FakeKey(content);
+            int width = cells[c].Length - l;
+            cells[c] = cells[c][..l] + (renamed.Length + 1 <= width ? renamed.PadRight(width) : renamed + " ");
+        }
+        return lead + string.Join("|", cells) + trail;
     }
 
     private static string FakeRow(string line, List<string> headers, ValueFaker f)
@@ -776,12 +812,16 @@ internal static class QueryStringFaker
             int eq = p.IndexOf('=');
             if (eq < 0) return p;
             string key = p[..eq], val = p[(eq + 1)..];
-            if (val.Length == 0) return p;
+            string decodedKey;
+            try { decodedKey = Uri.UnescapeDataString(key); } catch { decodedKey = key; }
+            string newKey = f.FakeKey(decodedKey);
+            if (newKey != decodedKey) key = Uri.EscapeDataString(newKey);
+            if (val.Length == 0) return key + "=";
             bool plus = val.Contains('+');
             string decoded;
             try { decoded = Uri.UnescapeDataString(val.Replace('+', ' ')); } catch { decoded = val; }
-            string fake = f.Fake(decoded, Uri.UnescapeDataString(key));
-            if (fake == decoded) return p;
+            string fake = f.Fake(decoded, decodedKey);
+            if (fake == decoded) return key + "=" + val;
             string enc = Uri.EscapeDataString(fake);
             if (plus || !val.Contains("%20")) enc = enc.Replace("%20", "+");
             return key + "=" + enc;
@@ -925,6 +965,18 @@ internal static class PlainTextFaker
         {
             if (line is "\n" or "\r\n") { sb.Append(line); continue; }
             var m = RxLabelLine.Match(line);
+            if (f.Options.ReplaceAllWords)
+            {
+                // Maximum-style faking: every word goes, labels are renamed only with "rename every key".
+                if (m.Success && !Regex.IsMatch(m.Groups["val"].Value, @"^[\[{(]"))
+                {
+                    var k = m.Groups["key"];
+                    sb.Append(line[..k.Index]).Append(f.FakeKey(k.Value)).Append(line[(k.Index + k.Length)..m.Groups["val"].Index])
+                      .Append(f.Fake(m.Groups["val"].Value, k.Value));
+                }
+                else sb.Append(f.FakeFreeText(line));
+                continue;
+            }
             if (m.Success && !Regex.IsMatch(m.Groups["val"].Value, @"^[\[{(]"))
             {
                 string nk = ValueFaker.NormalizeKey(m.Groups["key"].Value);
@@ -940,13 +992,28 @@ internal static class PlainTextFaker
     }
 
     /// <summary>Replace only identifiable tokens (emails, URLs, numbers, dates, key=value pairs …) inside free text.</summary>
-    public static string FakeTokens(string text, ValueFaker f) => RxTokens.Replace(text, t =>
+    public static string FakeTokens(string text, ValueFaker f, Func<string, string>? gaps = null)
+    {
+        if (gaps == null) return RxTokens.Replace(text, t => FakeToken(t, f));
+        // Also rewrite the text between tokens (used when every word must go).
+        var sb = new StringBuilder(text.Length);
+        int pos = 0;
+        foreach (Match t in RxTokens.Matches(text))
+        {
+            sb.Append(gaps(text[pos..t.Index])).Append(FakeToken(t, f));
+            pos = t.Index + t.Length;
+        }
+        return sb.Append(gaps(text[pos..])).ToString();
+    }
+
+    private static string FakeToken(Match t, ValueFaker f)
     {
         if (!t.Groups["kv"].Success) return f.Fake(t.Value);
         var v = t.Groups["v"];
         string val = v.Value, key = t.Groups["k"].Value, fake;
         if (val.Length >= 2 && (val[0] == '"' || val[0] == '\'') && val[^1] == val[0]) fake = val[0] + f.Fake(val[1..^1], key) + val[0];
         else fake = f.Fake(val, key);
-        return t.Value[..(v.Index - t.Index)] + fake;
-    });
+        string newKey = f.FakeKey(key);
+        return newKey + t.Value[key.Length..(v.Index - t.Index)] + fake;
+    }
 }

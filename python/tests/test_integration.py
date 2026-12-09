@@ -43,6 +43,16 @@ def test_data_keys_can_be_faked():
     assert any(EMAIL.match(k) for k in faked)
 
 
+def test_levels():
+    real = {"status": "active", "is_active": True, "first_name": "Sarah", "notes": "Call Sarah about the renewal"}
+    light = fakeify.fakeify(real, seed=4, level=1)
+    assert light["status"] == "active" and light["is_active"] is True
+    maximum = fakeify.fakeify(real, seed=4, level=5)
+    assert not set(maximum) & set(real)            # every key renamed
+    assert len(maximum) == len(real)
+    assert "Sarah" not in json.dumps(maximum) and "renewal" not in json.dumps(maximum)
+
+
 def test_python_dict_literal():
     out = fakeify.fakeify_text("{'name': 'Ada Lovelace', 'ok': True, 'parent': None}", "python", seed=1)
     import ast

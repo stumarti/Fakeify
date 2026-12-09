@@ -165,7 +165,7 @@ public sealed class ProxyHost : IAsyncDisposable
             // Kestrel can collapse "https://" to "https:/" in paths — put it back, and pass the query string through.
             target = Regex.Replace(target, @"^(https?):/+", "$1://");
             if (!target.Contains("://")) target = "https://" + target;
-            var qs = QueryWithout(ctx.Request.Query, "key", "seed", "consistent", "format", "envelope", "keys");
+            var qs = QueryWithout(ctx.Request.Query, new[] { "key", "seed", "consistent", "format", "envelope", "keys", "level" }.Concat(Aggressiveness.Switches.Select(s => s.Id)).ToArray());
             return Proxy(ctx, http, target + qs, null);
         });
     }
@@ -287,12 +287,20 @@ public sealed class ProxyHost : IAsyncDisposable
         }
     }
 
-    private static FakeOptions Options(HttpContext ctx) => new()
+    private FakeOptions Options(HttpContext ctx)
     {
-        Seed = int.TryParse(ctx.Request.Query["seed"].FirstOrDefault(), out var s) ? s : null,
-        ConsistentValues = ctx.Request.Query["consistent"].FirstOrDefault() is not ("false" or "0"),
-        PreserveKeys = ctx.Request.Query["keys"].FirstOrDefault() is not ("fake" or "false" or "0"),
-    };
+        var q = ctx.Request.Query;
+        int? seed = int.TryParse(q["seed"].FirstOrDefault(), out var s) ? s : null;
+        FakeOptions o;
+        if (int.TryParse(q["level"].FirstOrDefault(), out var l)) o = Aggressiveness.ForLevel(Math.Clamp(l, 1, 5), seed);
+        else if (Settings.OptionsProvider?.Invoke() is { } current) { o = current; o.Seed = seed; }
+        else o = Aggressiveness.ForLevel(Settings.Level, seed);
+        if (q["consistent"].FirstOrDefault() is "false" or "0") o.ConsistentValues = false;
+        if (q["keys"].FirstOrDefault() is "fake" or "false" or "0") o.PreserveKeys = false;
+        foreach (var sw in Aggressiveness.Switches)
+            if (q[sw.Id].FirstOrDefault() is { } v) sw.Set(o, v is "1" or "true" or "on");
+        return o;
+    }
 
     private static void Annotate(HttpContext ctx, FakeResult r)
     {

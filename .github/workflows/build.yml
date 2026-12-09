@@ -137,14 +137,21 @@ jobs:
           name: windows-app
           path: dist/*
 
-      - name: Capture README screenshot
-        if: github.event_name == 'push'
+      - name: Capture README screenshots
         continue-on-error: true
         shell: pwsh
         run: |
           $p = Start-Process -FilePath out/small/Fakeify.exe -ArgumentList '--screenshot', "$PWD\docs\screenshot.png" -PassThru -Wait
           Write-Host "Screenshot exit code: $($p.ExitCode)"
           if (Test-Path docs/screenshot.png.error.txt) { Get-Content docs/screenshot.png.error.txt; Remove-Item docs/screenshot.png.error.txt }
+
+      - name: Upload screenshots (to review UI changes in pull requests)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: docs/screenshot*.png
+          if-no-files-found: ignore
 
       - name: Commit updated screenshot
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

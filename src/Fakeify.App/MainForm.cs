@@ -35,10 +35,11 @@ public sealed class MainForm : Form
     private readonly ComboBox _format;
     private readonly ComboBox _view;
     private readonly CheckBox _highlight;
-    private readonly CheckBox _consistent;
+    private readonly FakeOptions _fakeOptions;
+    private readonly AggressivenessButton _aggressiveness;
     private readonly CheckBox _autoCopy;
     private readonly CheckBox _live;
-    private readonly CheckBox _keepKeys;
+
     private readonly System.Windows.Forms.Timer _liveTimer = new() { Interval = 400 };
     private int _sessionSeed = Random.Shared.Next();
     private readonly Button _serverToggle;
@@ -130,17 +131,15 @@ public sealed class MainForm : Form
         _highlight.CheckedChanged += (_, _) => ApplyHighlights(keepScroll: true, announce: true);
         _tips.SetToolTip(_highlight, "Colour every value that was replaced: red on the real side, green on the fake side. F8 / Shift+F8 jump between changes.");
 
-        _consistent = MakeCheck("Consistent", _settings.Consistent);
-        _consistent.CheckedChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
-        _tips.SetToolTip(_consistent, "The same real value always becomes the same fake value, so IDs and emails still match across rows.");
+        _fakeOptions = _settings.ToFakeOptions();
+        _aggressiveness = new AggressivenessButton { Level = Aggressiveness.LevelOf(_fakeOptions), Font = Font, Margin = new Padding(0, 0, 0, 0) };
+        _aggressiveness.Click += (_, _) => ShowAggressiveness();
+        _tips.SetToolTip(_aggressiveness, "How aggressively to fake — from Light (only personal data) to Maximum (all text, including keys).");
 
         _live = MakeCheck("Live fakeify", _settings.Live);
         _tips.SetToolTip(_live, "Fakeify automatically when you paste into the real data side, and a moment after you stop typing.");
         _live.CheckedChanged += (_, _) => { if (_live!.Checked && _input!.TextLength > 0) RunFakeify(trigger: Trigger.Button); };
 
-        _keepKeys = MakeCheck("Keep keys", _settings.KeepKeys);
-        _keepKeys.CheckedChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
-        _tips.SetToolTip(_keepKeys, "On: keys, property names and column headers are never changed. Off: keys that are themselves data (emails, IDs, UUIDs, dates…) are faked too.");
 
         _autoCopy = MakeCheck("Auto-copy", _settings.AutoCopy);
         _tips.SetToolTip(_autoCopy, "Put the fake data on the clipboard as soon as it is generated.");
@@ -178,7 +177,9 @@ public sealed class MainForm : Form
             MakeDivider(),
             MakeLabel("View"), _view,
             MakeDivider(),
-            _live, _highlight, _keepKeys, _consistent, _autoCopy,
+            _aggressiveness,
+            MakeDivider(),
+            _live, _highlight, _autoCopy,
         });
 
         var actionLine = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Border };
@@ -220,6 +221,7 @@ public sealed class MainForm : Form
             AllowPrivate = _settings.ServerAllowPrivate,
             AllowRemote = _settings.ServerAllowRemote,
         };
+        _server.OptionsProvider = () => CurrentOptions();
         _server.EntrySelected += ShowServerEntry;
         _server.StatusMessage += (msg, error) => SetStatus(msg, error);
         _server.RunningChanged += running =>
@@ -319,7 +321,7 @@ public sealed class MainForm : Form
         seed ??= _sessionSeed;
 
         var format = _formats[Math.Max(0, _format.SelectedIndex)];
-        var options = new FakeOptions { ConsistentValues = _consistent.Checked, Seed = seed, PreserveKeys = _keepKeys.Checked };
+        var options = CurrentOptions(seed);
         FakeResult result;
         try
         {
@@ -403,6 +405,50 @@ public sealed class MainForm : Form
         }
         if (showStatus) SetStatus("Couldn't open the clipboard — another app is using it. Try again.", error: true);
         return false;
+    }
+
+    // ───────────────────────────── aggressiveness ─────────────────────────────
+
+    /// <summary>A fresh copy of the current switches (the engine gets its own instance each run).</summary>
+    internal FakeOptions CurrentOptions(int? seed = null)
+    {
+        var o = new FakeOptions { Seed = seed };
+        foreach (var sw in Aggressiveness.Switches) sw.Set(o, sw.Get(_fakeOptions));
+        return o;
+    }
+
+    private ToolStripDropDown? _aggressivenessDropDown;
+
+    private void ShowAggressiveness()
+    {
+        if (_aggressivenessDropDown == null)
+        {
+            var panel = new AggressivenessPanel(_fakeOptions);
+            panel.OptionsChanged += (_, _) =>
+            {
+                _aggressiveness.Level = Aggressiveness.LevelOf(_fakeOptions);
+                if (_input.TextLength > 0) RunFakeify(trigger: Trigger.Button);
+            };
+            var host = new ToolStripControlHost(panel) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = false, Size = panel.Size };
+            _aggressivenessDropDown = new ToolStripDropDown { Padding = Padding.Empty, AutoClose = true, DropShadowEnabled = true };
+            _aggressivenessDropDown.Items.Add(host);
+        }
+        var p = (AggressivenessPanel)((ToolStripControlHost)_aggressivenessDropDown.Items[0]).Control;
+        p.Sync();
+        _aggressivenessDropDown.Show(_aggressiveness, new Point(0, _aggressiveness.Height + 2));
+    }
+
+    /// <summary>Set the level from code (README screenshots).</summary>
+    internal void SetLevel(int level)
+    {
+        Aggressiveness.Apply(_fakeOptions, level);
+        _aggressiveness.Level = level;
+    }
+
+    internal ToolStripDropDown? OpenAggressivenessForScreenshot()
+    {
+        ShowAggressiveness();
+        return _aggressivenessDropDown;
     }
 
     // ───────────────────────────── server ─────────────────────────────
@@ -535,10 +581,10 @@ public sealed class MainForm : Form
     {
         _settings.View = _view.SelectedIndex;
         _settings.Highlight = _highlight.Checked;
-        _settings.Consistent = _consistent.Checked;
+        _settings.FromFakeOptions(_fakeOptions);
         _settings.AutoCopy = _autoCopy.Checked;
         _settings.Live = _live.Checked;
-        _settings.KeepKeys = _keepKeys.Checked;
+
         _settings.ServerPanelOpen = !_main.Panel2Collapsed;
         _settings.ServerPort = _server.Port;
         _settings.ServerApiKey = _server.ApiKey;
