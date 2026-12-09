@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Fakeify.Core\Fakeify.Core.csproj" />
+    <ProjectReference Include="..\..\src\Fakeify.Proxy\Fakeify.Proxy.csproj" />
   </ItemGroup>
 
 </Project>

@@ -139,6 +139,12 @@ Example agent instruction:
 **Query options:** `seed=42` reproducible output · `consistent=false` · `format=json|csv|xml|…` to force a format · `envelope=json`.
 **Response headers:** `X-Fakeify-Format`, `X-Fakeify-Replaced`, `X-Fakeify-Upstream-Status`.
 
+**Proxy mode and credentials** — agents can also use Fakeify as a regular HTTP/HTTPS proxy (`HTTPS_PROXY=http://127.0.0.1:5578`;
+HTTPS is faked with a local Fakeify certificate you trust explicitly, and never tunnelled through unfaked). Fakeify goes out
+through your system or company proxy, logging in as you, can sign in to intranet sites with your Windows login, passes the
+agent's own auth and cookies, and can add saved per-site tokens or passwords (encrypted with your Windows account).
+See the [manual](docs/MANUAL.md#proxy-mode--agents-use-fakeify-as-their-proxy).
+
 **Safety defaults**
 
 - Listens on `127.0.0.1:5577` only. Set `FAKEIFY_URLS=http://0.0.0.0:5577` to expose it — and then also set an API key.

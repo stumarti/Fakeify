@@ -71,7 +71,8 @@ jobs:
         run: |
           dotnet publish src/Fakeify.Cli/Fakeify.Cli.csproj -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -o out/cli
           dotnet build src/Fakeify.Server/Fakeify.Server.csproj -c Release
-          FAKEIFY_ALLOW_PRIVATE=true FAKEIFY_PORT=5590 nohup dotnet src/Fakeify.Server/bin/Release/net8.0/fakeify-server.dll > server.log 2>&1 &
+          FAKEIFY_ALLOW_PRIVATE=true FAKEIFY_PORT=5590 FAKEIFY_PROXY_PORT=5595 FAKEIFY_CA_FILE=$RUNNER_TEMP/fakeify-ca.pfx \
+            nohup dotnet src/Fakeify.Server/bin/Release/net8.0/fakeify-server.dll > server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:5590/health && break; sleep 1; done
 
       - name: Test Python package
@@ -79,11 +80,13 @@ jobs:
         env:
           FAKEIFY_CLI: ${{ github.workspace }}/out/cli/fakeify
           FAKEIFY_SERVER: http://127.0.0.1:5590
+          FAKEIFY_PROXY: http://127.0.0.1:5595
+          FAKEIFY_PROXY_CA: ${{ runner.temp }}/fakeify-ca.pem
         run: |
           sed -i "s/^version = .*/version = \"$VERSION\"/" pyproject.toml
           sed -i "s/^__version__ = .*/__version__ = \"$VERSION\"/" src/fakeify/__init__.py
           python -m pip install -e ".[test]"
-          python -m pytest -v -rs
+          python -m pytest -v -rs || (cat ../server.log; exit 1)
 
       - name: Build wheel
         if: matrix.python == '3.13'
