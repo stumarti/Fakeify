@@ -772,9 +772,9 @@ internal static class QueryStringFaker
     }
 }
 
-internal static class HttpFaker
+public static class HttpFaker
 {
-    public static string Fake(string input, ValueFaker f)
+    internal static string Fake(string input, ValueFaker f)
     {
         var split = Regex.Match(input, @"\r?\n\r?\n");
         string head = split.Success ? input[..split.Index] : input;
@@ -792,17 +792,7 @@ internal static class HttpFaker
         string newBody = body;
         if (body.Trim().Length > 0)
         {
-            DataFormat fmt = contentType switch
-            {
-                var c when c.Contains("json") && c.Contains("ndjson") => DataFormat.JsonLines,
-                var c when c.Contains("json") => DataFormat.Json,
-                var c when c.Contains("html") => DataFormat.Html,
-                var c when c.Contains("xml") => DataFormat.Xml,
-                var c when c.Contains("x-www-form-urlencoded") => DataFormat.QueryString,
-                var c when c.Contains("csv") => DataFormat.Csv,
-                var c when c.Contains("yaml") => DataFormat.Yaml,
-                _ => FormatDetector.Detect(body),
-            };
+            DataFormat fmt = FormatFromContentType(contentType, body);
             if (fmt == DataFormat.Http) fmt = DataFormat.PlainText;
             try { newBody = FakeEngine.Run(body, fmt, f); }
             catch { newBody = PlainTextFaker.Fake(body, f); }
@@ -820,6 +810,26 @@ internal static class HttpFaker
             sb.Append(name).Append(m.Groups["sep"].Value).Append(FakeHeader(lname, val, f, newBody, body));
         }
         return sb.Append(sep).Append(newBody).ToString();
+    }
+
+    public static DataFormat FormatFromContentType(string? contentType, string body)
+    {
+        string c = (contentType ?? "").ToLowerInvariant();
+        var fmt = c switch
+        {
+            _ when c.Contains("ndjson") || c.Contains("jsonl") || c.Contains("json-seq") => DataFormat.JsonLines,
+            _ when c.Contains("json") => DataFormat.Json,
+            _ when c.Contains("html") => DataFormat.Html,
+            _ when c.Contains("xml") => DataFormat.Xml,
+            _ when c.Contains("x-www-form-urlencoded") => DataFormat.QueryString,
+            _ when c.Contains("csv") => DataFormat.Csv,
+            _ when c.Contains("tab-separated") => DataFormat.Tsv,
+            _ when c.Contains("yaml") => DataFormat.Yaml,
+            _ when c.Contains("markdown") => DataFormat.MarkdownTable,
+            _ when c.Contains("sql") => DataFormat.Sql,
+            _ => FormatDetector.Detect(body),
+        };
+        return fmt == DataFormat.Http ? DataFormat.PlainText : fmt;
     }
 
     private static string FakeHeader(string name, string val, ValueFaker f, string newBody, string oldBody)

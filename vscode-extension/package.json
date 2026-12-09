@@ -1,0 +1,72 @@
+{
+  "name": "fakeify",
+  "displayName": "Fakeify",
+  "description": "Replace real data with realistic fake data — same structure, same types. JSON, CSV, XML, YAML, SQL, .env, HTML, logs and more.",
+  "version": "1.0.0",
+  "publisher": "stumarti",
+  "license": "MIT",
+  "icon": "images/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/stumarti/Fakeify"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other", "Data Science", "Testing"],
+  "keywords": ["fake data", "anonymize", "mock", "test data", "ai", "privacy", "pii", "redact"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      { "command": "fakeify.openCopy", "title": "Open Fake Copy", "category": "Fakeify" },
+      { "command": "fakeify.replace", "title": "Replace With Fake Data", "category": "Fakeify" },
+      { "command": "fakeify.copy", "title": "Copy Fake Version", "category": "Fakeify" },
+      { "command": "fakeify.pasteFake", "title": "Paste Clipboard as Fake Data", "category": "Fakeify" }
+    ],
+    "keybindings": [
+      { "command": "fakeify.openCopy", "key": "ctrl+alt+f", "mac": "cmd+alt+f", "when": "editorTextFocus" },
+      { "command": "fakeify.pasteFake", "key": "ctrl+alt+shift+v", "mac": "cmd+alt+shift+v", "when": "editorTextFocus && !editorReadonly" }
+    ],
+    "menus": {
+      "editor/context": [
+        { "submenu": "fakeify.menu", "group": "9_cutcopypaste@9" }
+      ],
+      "fakeify.menu": [
+        { "command": "fakeify.openCopy", "group": "1@1" },
+        { "command": "fakeify.copy", "group": "1@2" },
+        { "command": "fakeify.replace", "group": "2@1", "when": "!editorReadonly" },
+        { "command": "fakeify.pasteFake", "group": "2@2", "when": "!editorReadonly" }
+      ],
+      "explorer/context": [
+        { "command": "fakeify.openCopy", "group": "navigation@99", "when": "!explorerResourceIsFolder" }
+      ]
+    },
+    "submenus": [
+      { "id": "fakeify.menu", "label": "Fakeify" }
+    ],
+    "configuration": {
+      "title": "Fakeify",
+      "properties": {
+        "fakeify.consistentValues": {
+          "type": "boolean",
+          "default": true,
+          "description": "The same real value always becomes the same fake value, so IDs and emails still match across rows."
+        },
+        "fakeify.seed": {
+          "type": ["integer", "null"],
+          "default": null,
+          "description": "Fixed seed for reproducible fake data. Leave empty for new values every time."
+        },
+        "fakeify.cliPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to a fakeify command-line binary. Leave empty to use the one bundled with the extension."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "package": "vsce package"
+  }
+}

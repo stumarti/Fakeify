@@ -72,6 +72,34 @@ public static class FakeEngine
         }
     }
 
+    /// <summary>Fake an HTTP body using its Content-Type to pick the format (used by the web service).</summary>
+    public static FakeResult FakeBody(string body, string? contentType, FakeOptions? options = null, DataFormat format = DataFormat.Auto)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return new FakeResult(body, DataFormat.PlainText, 0, null);
+        var fmt = format == DataFormat.Auto ? HttpFaker.FormatFromContentType(contentType, body) : format;
+        return Fakeify(body, fmt, options) is var r && r.Warning == null ? r : Fakeify(body, DataFormat.Auto, options);
+    }
+
+    /// <summary>Parse a short format name such as "json", "csv", "env" or "text".</summary>
+    public static DataFormat ParseFormat(string? name) => (name ?? "auto").Trim().ToLowerInvariant().TrimStart('.') switch
+    {
+        "" or "auto" => DataFormat.Auto,
+        "json" => DataFormat.Json,
+        "jsonl" or "ndjson" or "jsonlines" => DataFormat.JsonLines,
+        "xml" or "soap" => DataFormat.Xml,
+        "html" or "htm" => DataFormat.Html,
+        "csv" => DataFormat.Csv,
+        "tsv" or "tab" => DataFormat.Tsv,
+        "yaml" or "yml" => DataFormat.Yaml,
+        "ini" or "toml" or "env" or "dotenv" or "properties" or "conf" or "cfg" or "kv" or "keyvalue" => DataFormat.KeyValue,
+        "sql" => DataFormat.Sql,
+        "md" or "markdown" or "table" => DataFormat.MarkdownTable,
+        "query" or "querystring" or "form" or "urlencoded" => DataFormat.QueryString,
+        "http" => DataFormat.Http,
+        "text" or "txt" or "log" or "plain" or "plaintext" => DataFormat.PlainText,
+        var other => Enum.TryParse<DataFormat>(other, true, out var f) ? f : throw new ArgumentException($"Unknown format '{name}'."),
+    };
+
     internal static string Run(string input, DataFormat fmt, ValueFaker faker) => fmt switch
     {
         DataFormat.Json => JsonFaker.Fake(input, faker),

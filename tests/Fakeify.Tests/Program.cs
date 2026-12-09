@@ -48,7 +48,8 @@ foreach (var (file, fmt) in expected)
                 break;
             case DataFormat.Xml: XDocument.Parse(result.Output); break;
             case DataFormat.Http:
-                var body = result.Output[(result.Output.IndexOf("\n\n", StringComparison.Ordinal) + 2)..];
+                var sep = System.Text.RegularExpressions.Regex.Match(result.Output, @"\r?\n\r?\n");
+                var body = result.Output[(sep.Index + sep.Length)..];
                 JsonDocument.Parse(body);
                 break;
         }
@@ -57,6 +58,11 @@ foreach (var (file, fmt) in expected)
 
     // Same number of lines = layout preserved.
     if (input.Split('\n').Length != result.Output.Split('\n').Length) problems.Add("line count changed");
+
+    // Windows line endings must work too.
+    var crlf = FakeEngine.Fakeify(input.Replace("\r\n", "\n").Replace("\n", "\r\n"), DataFormat.Auto, new FakeOptions { Seed = 42 });
+    if (crlf.Format != fmt) problems.Add($"CRLF input detected as {crlf.Format}");
+    if (crlf.Warning != null) problems.Add("CRLF: " + crlf.Warning);
 
     // Determinism with a seed.
     var again = FakeEngine.Fakeify(input, DataFormat.Auto, new FakeOptions { Seed = 42 });
