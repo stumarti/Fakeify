@@ -266,9 +266,58 @@ jobs:
           name: cli-vscode-${{ matrix.target }}
           path: dist/*
 
+  installer:
+    needs: [version, windows-app, server, cli-and-vscode, python]
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $wheel = (Get-ChildItem dist -Filter "fakeify-*.whl" | Select-Object -First 1).Name
+          Get-ChildItem dist | ForEach-Object { $_.Name }
+          & $iscc "/DAppVersion=$env:VERSION" "/DDist=$PWD\dist" "/DWheelFile=$wheel" installer\fakeify.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test (silent install and uninstall, per user)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter "Fakeify-Setup-*.exe" | Select-Object -First 1
+          $dir = "$env:RUNNER_TEMP\FakeifyTest"
+          $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/DIR=`"$dir`"", "/COMPONENTS=app,cli,server", "/TASKS=addtopath", "/LOG=`"$env:RUNNER_TEMP\install.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log"; exit 1 }
+          foreach ($f in "Fakeify.exe", "bin\fakeify.exe", "bin\fakeify-server.exe") { if (-not (Test-Path "$dir\$f")) { throw "missing $f" } }
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if ($userPath -notlike "*$dir\bin*") { throw "bin was not added to PATH" }
+          $out = '{"email":"real.person@company.com"}' | & "$dir\bin\fakeify.exe"
+          Write-Host "CLI output: $out"
+          if ($out -like "*real.person*") { throw "CLI did not fakeify" }
+          $u = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
+          Start-Sleep -Seconds 3
+          if (Test-Path "$dir\Fakeify.exe") { throw "uninstall left Fakeify.exe behind" }
+          if ([Environment]::GetEnvironmentVariable("Path", "User") -like "*$dir\bin*") { throw "uninstall left PATH entry" }
+          Write-Host "Install, CLI and uninstall OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/Fakeify-Setup-*.exe
+
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [version, windows-app, server, cli-and-vscode, python]
+    needs: [version, windows-app, server, cli-and-vscode, python, installer]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -288,6 +337,9 @@ jobs:
           generate_release_notes: true
           body: |
             ## Downloads
+
+            **Easiest: `Fakeify-Setup-<version>.exe`** — installs the app, and optionally the command line (on PATH), the agent server,
+            the VS Code extension (if VS Code is installed) and the Python package (if Python is installed). No admin rights needed.
 
             **Windows app**
             - `Fakeify.exe` — standalone, runs on any 64-bit Windows 10/11 PC, no install.

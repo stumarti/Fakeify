@@ -23,6 +23,7 @@
 
 | | What | Get it |
 |---|---|---|
+| 📦 | **Windows installer** — everything below in one go, no admin rights needed. | `Fakeify-Setup-<version>.exe` from [Releases](../../releases) |
 | 🪟 | **Windows app** — paste, click, copy. | `Fakeify.exe` from [Releases](../../releases) |
 | 🧩 | **VS Code extension** — fakeify a selection or file from the right-click menu. | `fakeify-vscode-<platform>.vsix` from [Releases](../../releases) |
 | 🌐 | **Web service for agents** — call live URLs *through* Fakeify and get faked responses. | `fakeify-server-*` from [Releases](../../releases) or Docker |
