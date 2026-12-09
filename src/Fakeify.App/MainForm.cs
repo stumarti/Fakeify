@@ -10,6 +10,7 @@ public sealed class MainForm : Form
     private static readonly Color Surface = Color.FromArgb(248, 247, 252);
     private static readonly Color Border = Color.FromArgb(226, 224, 236);
     private static readonly Color Muted = Color.FromArgb(100, 98, 115);
+    private static readonly Color OptionsBack = Color.FromArgb(244, 242, 250);
     private static readonly Color RealHighlight = Color.FromArgb(255, 214, 214);
     private static readonly Color FakeHighlight = Color.FromArgb(196, 241, 210);
 
@@ -59,18 +60,28 @@ public sealed class MainForm : Form
 
         var mono = PickMonoFont();
 
-        // ── Toolbar ───────────────────────────────────────────────
-        var toolbar = new FlowLayoutPanel
+        // ── Action bar: the main paste → fakeify → copy flow ─────
+        var actionBar = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = Color.White, Padding = new Padding(12, 11, 12, 11) };
+        var actions = new FlowLayoutPanel
         {
-            Dock = DockStyle.Top,
+            Dock = DockStyle.Left,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Padding = new Padding(10, 10, 10, 6),
-            WrapContents = true,
+            WrapContents = false,
+            BackColor = Color.White,
+        };
+        var actionsRight = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
             BackColor = Color.White,
         };
 
         var pasteFake = MakeButton("Paste && Fakeify", primary: true);
+        pasteFake.Padding = new Padding(18, 5, 18, 5);
+        pasteFake.Margin = new Padding(0, 0, 10, 0);
         pasteFake.Click += (_, _) => PasteAndFakeify();
         _tips.SetToolTip(pasteFake, "Paste from the clipboard, fakeify it and copy the result (Ctrl+Shift+V)");
 
@@ -83,6 +94,7 @@ public sealed class MainForm : Form
         _tips.SetToolTip(copy, "Copy the fake data to the clipboard (Ctrl+Shift+C)");
 
         var clear = MakeButton("Clear");
+        clear.Margin = new Padding(18, 0, 0, 0);
         clear.Click += (_, _) =>
         {
             _input!.SetContent("", null);
@@ -91,12 +103,12 @@ public sealed class MainForm : Form
             SetStatus("Cleared.");
         };
 
-        _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Margin = new Padding(0, 5, 6, 0) };
+        _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Margin = new Padding(0, 0, 0, 0) };
         foreach (var f in _formats) _format.Items.Add(FakeEngine.DisplayNames[f]);
         _format.SelectedIndex = 0;
         _format.SelectedIndexChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
 
-        _view = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 5, 6, 0) };
+        _view = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 0, 0, 0) };
         _view.Items.AddRange(ViewNames);
         _view.SelectedIndex = Math.Clamp(_settings.View, 0, ViewNames.Length - 1);
         _view.SelectedIndexChanged += (_, _) => ApplyView();
@@ -114,20 +126,36 @@ public sealed class MainForm : Form
         _tips.SetToolTip(_autoCopy, "Put the fake data on the clipboard as soon as it is generated.");
 
         _serverToggle = MakeButton("Agent server");
-        _serverToggle.Margin = new Padding(12, 0, 6, 0);
+        _serverToggle.Margin = new Padding(0);
         _serverToggle.Click += (_, _) => SetServerPanel(_main!.Panel2Collapsed);
         _tips.SetToolTip(_serverToggle, "Run a local web service that agents call instead of live sites — they get real responses with fake values.");
 
-        toolbar.Controls.AddRange(new Control[]
+        actions.Controls.AddRange(new Control[] { pasteFake, fake, copy, clear });
+        actionsRight.Controls.Add(_serverToggle);
+        actionBar.Controls.Add(actions);
+        actionBar.Controls.Add(actionsRight);
+
+        // ── Options bar: settings that change how fakeify works / what you see ──
+        var optionsBar = new FlowLayoutPanel
         {
-            pasteFake, fake, copy, clear,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = true,
+            BackColor = OptionsBack,
+            Padding = new Padding(12, 6, 12, 6),
+        };
+        optionsBar.Controls.AddRange(new Control[]
+        {
             MakeLabel("Format"), _format,
+            MakeDivider(),
             MakeLabel("View"), _view,
+            MakeDivider(),
             _highlight, _consistent, _autoCopy,
-            _serverToggle,
         });
 
-        var toolbarLine = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Border };
+        var actionLine = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Border };
+        var optionsLine = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Border };
 
         // ── Editors ───────────────────────────────────────────────
         _input = MakeEditor(mono, readOnly: false, RealHighlight);
@@ -182,8 +210,10 @@ public sealed class MainForm : Form
         statusStrip.Items.AddRange(new ToolStripItem[] { _status, _detected });
 
         Controls.Add(_main);
-        Controls.Add(toolbarLine);
-        Controls.Add(toolbar);
+        Controls.Add(optionsLine);
+        Controls.Add(optionsBar);
+        Controls.Add(actionLine);
+        Controls.Add(actionBar);
         Controls.Add(statusStrip);
 
         // ── Behaviour ─────────────────────────────────────────────
@@ -505,10 +535,13 @@ public sealed class MainForm : Form
     }
 
     private static Label MakeLabel(string text) =>
-        new() { Text = text, AutoSize = true, ForeColor = Muted, Margin = new Padding(12, 9, 4, 0) };
+        new() { Text = text, AutoSize = true, ForeColor = Muted, Margin = new Padding(0, 4, 6, 0) };
 
     private static CheckBox MakeCheck(string text, bool isChecked) =>
-        new() { Text = text, Checked = isChecked, AutoSize = true, Margin = new Padding(8, 8, 4, 0) };
+        new() { Text = text, Checked = isChecked, AutoSize = true, Margin = new Padding(0, 3, 16, 0), BackColor = Color.Transparent };
+
+    private static Panel MakeDivider() =>
+        new() { Width = 1, Height = 20, BackColor = Border, Margin = new Padding(14, 2, 14, 0) };
 
     private static HighlightBox MakeEditor(Font font, bool readOnly, Color highlight) => new()
     {
