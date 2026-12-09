@@ -42,7 +42,7 @@ public sealed class MainForm : Form
 
     private readonly System.Windows.Forms.Timer _liveTimer = new() { Interval = 400 };
     private int _sessionSeed = Random.Shared.Next();
-    private readonly Button _serverToggle;
+    private readonly ActionButton _serverToggle;
     private readonly ToolStripStatusLabel _status;
     private readonly ToolStripStatusLabel _detected;
     private readonly ToolStripStatusLabel _updateLink;
@@ -94,22 +94,20 @@ public sealed class MainForm : Form
             BackColor = Color.White,
         };
 
-        var pasteFake = MakeButton("Paste && Fakeify", primary: true);
-        pasteFake.Padding = new Padding(18, 5, 18, 5);
-        pasteFake.Margin = new Padding(0, 0, 10, 0);
+        var pasteFake = new ActionButton("Paste & Fakeify", ActionButton.GlyphPaste, ActionButton.Look.Primary) { Margin = new Padding(0, 0, 10, 0) };
         pasteFake.Click += (_, _) => PasteAndFakeify();
         _tips.SetToolTip(pasteFake, "Paste from the clipboard, fakeify it and copy the result (Ctrl+Shift+V)");
 
-        var fake = MakeButton("Fakeify");
+        var fake = new ActionButton("Fakeify again", ActionButton.GlyphRefresh, ActionButton.Look.Secondary);
         fake.Click += (_, _) => RunFakeify();
         _tips.SetToolTip(fake, "Fakeify the input again — new random values each time (Ctrl+Enter)");
 
-        var copy = MakeButton("Copy result");
+        var copy = new ActionButton("Copy result", ActionButton.GlyphCopy, ActionButton.Look.Secondary);
         copy.Click += (_, _) => CopyOutput(showStatus: true);
         _tips.SetToolTip(copy, "Copy the fake data to the clipboard (Ctrl+Shift+C)");
 
-        var clear = MakeButton("Clear");
-        clear.Margin = new Padding(18, 0, 0, 0);
+        var clear = new ActionButton("Clear", ActionButton.GlyphClear, ActionButton.Look.Quiet) { Margin = new Padding(6, 0, 0, 0) };
+        _tips.SetToolTip(clear, "Empty both sides");
         clear.Click += (_, _) =>
         {
             _input!.SetContent("", null);
@@ -118,7 +116,7 @@ public sealed class MainForm : Form
             SetStatus("Cleared.");
         };
 
-        _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190, Margin = new Padding(0, 0, 0, 0) };
+        _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 165, Margin = new Padding(0, 0, 0, 0) };
         foreach (var f in _formats) _format.Items.Add(FakeEngine.DisplayNames[f]);
         _format.SelectedIndex = 0;
         _format.SelectedIndexChanged += (_, _) => { if (_input!.TextLength > 0) RunFakeify(); };
@@ -146,18 +144,15 @@ public sealed class MainForm : Form
         _autoCopy = MakeCheck("Auto-copy", _settings.AutoCopy);
         _tips.SetToolTip(_autoCopy, "Put the fake data on the clipboard as soon as it is generated.");
 
-        _serverToggle = MakeButton("Agent server");
-        _serverToggle.Margin = new Padding(0);
+        _serverToggle = new ActionButton("Agent server", ActionButton.GlyphServer, ActionButton.Look.Secondary) { Margin = new Padding(0, 0, 10, 0) };
         _serverToggle.Click += (_, _) => SetServerPanel(_main!.Panel2Collapsed);
         _tips.SetToolTip(_serverToggle, "Run a local web service that agents call instead of live sites — they get real responses with fake values.");
 
         actions.Controls.AddRange(new Control[] { pasteFake, fake, copy, clear });
-        var manual = MakeButton("Manual");
-        manual.Margin = new Padding(8, 0, 0, 0);
+        var manual = new ActionButton("Manual", ActionButton.GlyphHelp, ActionButton.Look.Quiet) { Margin = new Padding(0, 0, 2, 0) };
         manual.Click += (_, _) => AboutForm.OpenUrl(ManualUrl);
         _tips.SetToolTip(manual, "Open the user manual on GitHub (F1)");
-        var about = MakeButton("About");
-        about.Margin = new Padding(6, 0, 0, 0);
+        var about = new ActionButton("About", ActionButton.GlyphInfo, ActionButton.Look.Quiet) { Margin = new Padding(0) };
         about.Click += (_, _) =>
         {
             using var dlg = new AboutForm(() => CheckForUpdatesAsync(manual: true), _settings.AutoUpdateCheck, on => _settings.AutoUpdateCheck = on);
@@ -233,8 +228,8 @@ public sealed class MainForm : Form
         _server.StatusMessage += (msg, error) => SetStatus(msg, error);
         _server.RunningChanged += running =>
         {
-            _serverToggle.Text = running ? "Agent server ●" : "Agent server";
-            _serverToggle.ForeColor = running ? Color.FromArgb(22, 163, 74) : Color.FromArgb(40, 38, 52);
+            _serverToggle.Dot = running ? Color.FromArgb(22, 163, 74) : null;
+            _tips.SetToolTip(_serverToggle, running ? "The agent server is running — click to show or hide its panel." : "Run a local web service that agents call instead of live sites — they get real responses with fake values.");
         };
 
         _main = new SplitContainer

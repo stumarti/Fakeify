@@ -606,6 +606,9 @@ public sealed class ValueFaker
         {
             var words = m.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (words.Length >= 2 && words.Length <= 3) return FullName(m.Value);
+            // A single capitalised word in a sentence is most often a first name ("Thanks Sarah, …").
+            if (words.Length == 1 && words[0].Length >= 3 && !Data.EnumGroups.Any(g => g.Contains(m.Value.ToLowerInvariant())))
+                return MatchCase(words[0], Pick(Data.FirstNames));
             if (words.Length == 1 && Data.EnumGroups.Any(g => g.Contains(m.Value.ToLowerInvariant()))) return m.Value;
             return string.Join(' ', words.Select(w => MatchCase(w, PickBySize(Data.Words, w.Length))));
         });
