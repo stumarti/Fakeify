@@ -226,12 +226,120 @@ internal sealed class ToggleSwitch : CheckBox
     }
 }
 
-/// <summary>The drop-down: level picker, description and every switch.</summary>
+/// <summary>A small before/after sample, with the changed values highlighted.</summary>
+internal sealed class PreviewBox : Control
+{
+    private string _real = "", _fake = "";
+    private IReadOnlyList<Fakeify.Core.TextSpan> _realSpans = Array.Empty<Fakeify.Core.TextSpan>(), _fakeSpans = Array.Empty<Fakeify.Core.TextSpan>();
+    private readonly Font _mono;
+
+    public PreviewBox()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        string mono = FontFamily.Families.Any(f => f.Name == "Cascadia Mono") ? "Cascadia Mono" : "Consolas";
+        _mono = new Font(mono, 8.5F);
+    }
+
+    public void Show(string real, string fake)
+    {
+        _real = real.Replace("\r\n", "\n");
+        _fake = fake.Replace("\r\n", "\n");
+        (_realSpans, _fakeSpans) = Fakeify.Core.ChangeDiff.Compute(_real, _fake);
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Parent?.BackColor ?? Color.White);
+        using (var path = AggressivenessButton.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), 8))
+        {
+            using var back = new SolidBrush(Color.FromArgb(248, 247, 252));
+            g.FillPath(back, path);
+            using var border = new Pen(Color.FromArgb(230, 227, 240));
+            g.DrawPath(border, path);
+        }
+        float s = DeviceDpi / 96f;
+        int pad = (int)(12 * s);
+        int y = (int)(8 * s);
+        using var small = new Font(Font.FontFamily, 7.5F, FontStyle.Bold);
+        int half = (Height - (int)(4 * s)) / 2;
+        Block("REAL", _real, _realSpans, Color.FromArgb(255, 214, 214), pad, y);
+        Block("FAKE", _fake, _fakeSpans, Color.FromArgb(196, 241, 210), pad, y + half);
+
+        void Block(string label, string text, IReadOnlyList<Fakeify.Core.TextSpan> spans, Color highlight, int x, int top)
+        {
+            TextRenderer.DrawText(g, label, small, new Point(x - 2, top), LevelColors.Muted);
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            int lineH = _mono.Height + (int)(3 * s);
+            int ly = top + (int)(18 * s);
+            int offset = 0;
+            using var hb = new SolidBrush(highlight);
+            int Measure(string t) => t.Length == 0 ? 0 : TextRenderer.MeasureText(g, t, _mono, new Size(int.MaxValue, lineH), flags).Width;
+            foreach (var line in text.Split('\n'))
+            {
+                foreach (var sp in spans)
+                {
+                    int a = Math.Max(sp.Start, offset) - offset, b = Math.Min(sp.End, offset + line.Length) - offset;
+                    if (b > a)
+                    {
+                        // Measure the real text up to each end so the highlight sits exactly behind the value.
+                        int x1 = x + Measure(line[..a]), x2 = x + Measure(line[..b]);
+                        g.FillRectangle(hb, x1, ly, x2 - x1, _mono.Height + (int)(1 * s));
+                    }
+                }
+                var clip = new Rectangle(x, ly, Width - x - pad / 2, lineH);
+                TextRenderer.DrawText(g, line, _mono, clip, LevelColors.Text, flags | TextFormatFlags.EndEllipsis);
+                ly += lineH;
+                offset += line.Length + 1;
+            }
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _mono.Dispose();
+        base.Dispose(disposing);
+    }
+}
+
+/// <summary>
+/// The aggressiveness drop-down. Left: level picker, what the level does and a live preview.
+/// Right: the switches, grouped under the level that turns them on.
+/// </summary>
 internal sealed class AggressivenessPanel : UserControl
 {
+    // One-line versions of the switch descriptions (the full text is in the tooltip).
+    private static readonly Dictionary<string, string> Short = new()
+    {
+        ["replaceEnums"] = "active → pending, high → low",
+        ["replaceBooleans"] = "true / false, yes / no get random values",
+        ["replaceSmallNumbers"] = "0/1 flags and counts up to 10 change too",
+        ["differentEveryTime"] = "Repeated values no longer match each other",
+        ["replaceAllWords"] = "Sentences lose their wording, not just names",
+        ["replaceCodePrefixes"] = "ORD-2024-0017 → XKR-5127-5172",
+        ["replaceUrlShape"] = "/api/v2/users → /maple/q7/lunar",
+        ["datesAnywhere"] = "Any date 1970–2035, not just ±2 years",
+        ["fakeDataKeys"] = "{\"sarah@corp.com\": …} keys are faked too",
+        ["renameAllKeys"] = "first_name → maple_river, headers too",
+    };
+
+    private const string SampleJson = """
+        {
+          "name": "Sarah Connor",
+          "status": "active",
+          "vip": true,
+          "items": 2,
+          "order": "ORD-2024-0017",
+          "greeting": "Thanks Sarah, see you on Monday"
+        }
+        """;
+
     private readonly LevelPicker _picker;
     private readonly Label _levelName;
     private readonly Label _description;
+    private readonly PreviewBox _preview;
     private readonly List<(FakeSwitch sw, ToggleSwitch toggle)> _toggles = new();
     private bool _updating;
 
@@ -247,69 +355,95 @@ internal sealed class AggressivenessPanel : UserControl
         Font = new Font("Segoe UI", 9.75F);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
-        Width = 440;
-        Padding = new Padding(18, 14, 18, 12);
 
-        var title = new Label { Text = "How aggressive?", AutoSize = true, Font = new Font(Font.FontFamily, 12F, FontStyle.Bold), ForeColor = LevelColors.Text, Location = new Point(18, 14) };
+        const int left = 20, leftW = 340, right = 392, rightW = 350;
+        Width = right + rightW + 18;
+
+        // ── Left column ────────────────────────────────────────
+        var title = new Label { Text = "How aggressive?", AutoSize = true, Font = new Font(Font.FontFamily, 12.5F, FontStyle.Bold), ForeColor = LevelColors.Text, Location = new Point(left, 16) };
         var hint = new Label
         {
-            Text = "Higher levels switch more of the options below on. Flip any switch to make your own mix.",
-            AutoSize = false, Size = new Size(404, 34), ForeColor = LevelColors.Muted, Location = new Point(18, 40), Font = new Font(Font.FontFamily, 8.75F),
+            Text = "Pick a level, or flip any switch on the right to make your own mix.",
+            AutoSize = false, Size = new Size(leftW, 36), ForeColor = LevelColors.Muted, Location = new Point(left, 44), Font = new Font(Font.FontFamily, 8.75F),
         };
-
-        _picker = new LevelPicker { Location = new Point(10, 78), Width = 420 };
+        _picker = new LevelPicker { Location = new Point(left - 12, 80), Width = leftW + 24 };
         _picker.LevelChanged += (_, _) =>
         {
-            if (_picker.Level is int l) { Aggressiveness.Apply(Options, l); Sync(); OptionsChanged?.Invoke(this, EventArgs.Empty); }
+            if (_picker.Level is int l) { Aggressiveness.Apply(Options, l); Changed(); }
         };
+        _levelName = new Label { AutoSize = true, Location = new Point(left, 148), Font = new Font(Font.FontFamily, 10.5F, FontStyle.Bold) };
+        _description = new Label { AutoSize = false, Size = new Size(leftW, 64), Location = new Point(left, 172), ForeColor = Color.FromArgb(60, 58, 74) };
+        var previewLabel = new Label { Text = "Preview", AutoSize = true, Location = new Point(left, 244), Font = new Font(Font, FontStyle.Bold), ForeColor = LevelColors.Text };
+        _preview = new PreviewBox { Location = new Point(left, 268), Size = new Size(leftW, 266), Font = Font };
+        Controls.AddRange(new Control[] { title, hint, _picker, _levelName, _description, previewLabel, _preview });
 
-        _levelName = new Label { AutoSize = true, Location = new Point(18, 146), Font = new Font(Font, FontStyle.Bold) };
-        _description = new Label { AutoSize = false, Size = new Size(404, 56), Location = new Point(18, 166), ForeColor = Color.FromArgb(60, 58, 74) };
-
-        var divider = new Panel { BackColor = Color.FromArgb(236, 234, 244), Location = new Point(18, 228), Size = new Size(404, 1) };
-        Controls.AddRange(new Control[] { title, hint, _picker, _levelName, _description, divider });
-
-        var tips = new ToolTip { AutoPopDelay = 15000 };
-        int y = 238;
-        foreach (var sw in Aggressiveness.Switches)
+        // ── Right column: switches by level ────────────────────
+        var tips = new ToolTip { AutoPopDelay = 20000, InitialDelay = 400 };
+        var divider = new Panel { BackColor = Color.FromArgb(236, 234, 244), Location = new Point(right - 18, 18), Size = new Size(1, 540) };
+        Controls.Add(divider);
+        int y = 16;
+        for (int level = 2; level <= 5; level++)
         {
-            int from = Enumerable.Range(1, 5).First(n => Aggressiveness.IsOnAt(sw.Id, n));
-            var toggle = new ToggleSwitch { Location = new Point(18, y + 4), OnColor = LevelColors.For(from) };
-            var label = new Label { Text = sw.Label, AutoSize = true, Location = new Point(64, y + 2), ForeColor = LevelColors.Text, Cursor = Cursors.Hand };
-            var tag = new Label
+            var group = Aggressiveness.Switches.Where(sw => Enumerable.Range(1, 5).First(n => Aggressiveness.IsOnAt(sw.Id, n)) == level).ToList();
+            if (group.Count == 0) continue;
+            var dot = new Panel { Location = new Point(right, y + 7), Size = new Size(9, 9), BackColor = LevelColors.For(level) };
+            dot.Paint += (_, e) =>
             {
-                Text = "  " + Aggressiveness.Levels[from - 1].Name + "+  ",
-                AutoSize = true,
-                Font = new Font(Font.FontFamily, 7.5F, FontStyle.Bold),
-                ForeColor = Color.White,
-                BackColor = LevelColors.For(from),
-                Location = new Point(352, y + 5),
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.Clear(Color.White);
+                using var b = new SolidBrush(((Panel)dot).Tag is Color c ? c : Color.Gray);
+                e.Graphics.FillEllipse(b, 0, 0, dot.Width - 1, dot.Height - 1);
             };
-            var desc = new Label { Text = sw.Description, AutoSize = false, Size = new Size(340, 16), Location = new Point(64, y + 21), ForeColor = LevelColors.Muted, Font = new Font(Font.FontFamily, 8F), AutoEllipsis = true };
-            tips.SetToolTip(desc, sw.Description);
-            tips.SetToolTip(label, sw.Description);
-            tips.SetToolTip(toggle, sw.Description);
-
-            toggle.CheckedChanged += (_, _) =>
+            dot.Tag = LevelColors.For(level);
+            dot.BackColor = Color.White;
+            var header = new Label
             {
-                if (_updating) return;
-                sw.Set(Options, toggle.Checked);
-                Sync();
-                OptionsChanged?.Invoke(this, EventArgs.Empty);
+                Text = Aggressiveness.Levels[level - 1].Name.ToUpperInvariant() + (level == 5 ? "" : "  and above"),
+                AutoSize = true, Location = new Point(right + 16, y + 2), Font = new Font(Font.FontFamily, 8F, FontStyle.Bold), ForeColor = LevelColors.Muted,
             };
-            label.Click += (_, _) => toggle.Checked = !toggle.Checked;
-            desc.Click += (_, _) => toggle.Checked = !toggle.Checked;
+            Controls.AddRange(new Control[] { dot, header });
+            y += 26;
 
-            Controls.AddRange(new Control[] { toggle, label, tag, desc });
-            _toggles.Add((sw, toggle));
-            y += 42;
+            foreach (var sw in group)
+            {
+                var toggle = new ToggleSwitch { Location = new Point(right, y + 4), OnColor = LevelColors.For(level) };
+                var label = new Label { Text = sw.Label, AutoSize = true, Location = new Point(right + 46, y), ForeColor = LevelColors.Text, Cursor = Cursors.Hand };
+                var desc = new Label
+                {
+                    Text = Short.TryGetValue(sw.Id, out var sh) ? sh : sw.Description,
+                    AutoSize = false, Size = new Size(rightW - 46, 17), Location = new Point(right + 46, y + 19),
+                    ForeColor = LevelColors.Muted, Font = new Font(Font.FontFamily, 8.25F), Cursor = Cursors.Hand, AutoEllipsis = true,
+                };
+                foreach (var c in new Control[] { toggle, label, desc }) tips.SetToolTip(c, sw.Description);
+                toggle.CheckedChanged += (_, _) =>
+                {
+                    if (_updating) return;
+                    sw.Set(Options, toggle.Checked);
+                    Changed();
+                };
+                label.Click += (_, _) => toggle.Checked = !toggle.Checked;
+                desc.Click += (_, _) => toggle.Checked = !toggle.Checked;
+                Controls.AddRange(new Control[] { toggle, label, desc });
+                _toggles.Add((sw, toggle));
+                y += 40;
+            }
+            y += 6;
         }
 
-        var reset = new LinkLabel { Text = "Reset to Balanced", AutoSize = true, Location = new Point(18, y + 6), LinkColor = LevelColors.Accent };
-        reset.LinkClicked += (_, _) => { Aggressiveness.Apply(Options, Aggressiveness.Default); Sync(); OptionsChanged?.Invoke(this, EventArgs.Empty); };
-        Controls.Add(reset);
-        Height = y + 36;
+        int bottom = Math.Max(y, 262 + 272 + 8);
+        var reset = new LinkLabel { Text = "Reset to Balanced", AutoSize = true, Location = new Point(left, bottom + 4), LinkColor = LevelColors.Accent };
+        reset.LinkClicked += (_, _) => { Aggressiveness.Apply(Options, Aggressiveness.Default); Changed(); };
+        var close = new Label { Text = "Esc closes · your choice is remembered", AutoSize = true, Location = new Point(right, bottom + 4), ForeColor = LevelColors.Muted, Font = new Font(Font.FontFamily, 8.25F) };
+        Controls.AddRange(new Control[] { reset, close });
+        divider.Height = bottom - 18;
+        Height = bottom + 32;
         Sync();
+    }
+
+    private void Changed()
+    {
+        Sync();
+        OptionsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void Sync()
@@ -319,13 +453,39 @@ internal sealed class AggressivenessPanel : UserControl
         {
             int? level = Aggressiveness.LevelOf(Options);
             _picker.Level = level;
-            _levelName.Text = level is int l ? $"{l} · {Aggressiveness.Levels[l - 1].Name}" : "Custom";
+            _levelName.Text = level is int l ? $"{l} · {Aggressiveness.Levels[l - 1].Name}" : "Custom mix";
             _levelName.ForeColor = level is int l2 ? LevelColors.For(l2) : LevelColors.Accent;
             _description.Text = level is int l3
                 ? Aggressiveness.Levels[l3 - 1].Description
-                : "Your own mix of the switches below. Pick a level above to go back to a preset.";
+                : "Your own mix of the switches on the right. Pick a level to go back to a preset.";
             foreach (var (sw, toggle) in _toggles) toggle.Checked = sw.Get(Options);
+            UpdatePreview();
         }
         finally { _updating = false; }
+    }
+
+    private void UpdatePreview()
+    {
+        string real = Inner(SampleJson);
+        string fake = real;
+        // Pick a seed where every switched-on change actually shows (a random true can stay true).
+        for (int seed = 1; seed <= 40; seed++)
+        {
+            var o = new FakeOptions { Seed = seed };
+            foreach (var sw in Aggressiveness.Switches) sw.Set(o, sw.Get(Options));
+            try { fake = Inner(FakeEngine.Fakeify(SampleJson, DataFormat.Json, o).Output); }
+            catch { fake = real; break; }
+            bool flagsOk = !o.ReplaceBooleans || !fake.Contains(": true");
+            bool numbersOk = !o.ReplaceSmallNumbers || !fake.Contains(": 2,");
+            bool enumsOk = !o.ReplaceEnums || !fake.Contains("\"active\"");
+            if (flagsOk && numbersOk && enumsOk) break;
+        }
+        _preview.Show(real, fake);
+
+        static string Inner(string json)
+        {
+            var lines = json.Replace("\r\n", "\n").Split('\n').Where(l => l.Trim() is not ("{" or "}" or "")).Select(l => l.Trim());
+            return string.Join("\n", lines);
+        }
     }
 }
