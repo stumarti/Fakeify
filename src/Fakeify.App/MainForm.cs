@@ -117,6 +117,7 @@ public sealed class MainForm : Form
         _input.DragDrop += OnDragDrop;
 
         KeyDown += OnKeyDown;
+        Shown += (_, _) => { _input.Select(0, 0); _input.Focus(); };
     }
 
     // ───────────────────────────── actions ─────────────────────────────
@@ -156,6 +157,8 @@ public sealed class MainForm : Form
         finally { Cursor = Cursors.Default; }
 
         _output.Text = NormalizeNewlines(result.Output);
+        _input.Select(0, 0);
+        _output.Select(0, 0);
         _detected.Text = FakeEngine.DisplayNames[result.Format] + (format == DataFormat.Auto ? " (detected)" : "");
 
         string msg = $"Replaced {result.ReplacedCount:N0} value{(result.ReplacedCount == 1 ? "" : "s")}.";
@@ -191,8 +194,9 @@ public sealed class MainForm : Form
     internal void LoadDemo()
     {
         _input.Text = NormalizeNewlines(DemoData);
-        _autoCopy.Checked = false;
+        _autoCopy.Checked = false;   // don't touch the clipboard when rendering the README screenshot
         RunFakeify(seed: 7);
+        _autoCopy.Checked = true;
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
