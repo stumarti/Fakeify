@@ -332,7 +332,8 @@ public sealed class MainForm : Form
         _output.SetContent(entry.FakeBody ?? "", null);
         int changes = ApplyHighlights(keepScroll: false, announce: false);
         string host = Uri.TryCreate(entry.Url, UriKind.Absolute, out var u) ? u.Host : entry.Url;
-        _detected.Text = (entry.Format ?? "") + " · " + host;
+        string format = Enum.TryParse<DataFormat>(entry.Format, out var f) ? FakeEngine.DisplayNames[f] : entry.Format ?? "";
+        _detected.Text = format + " · " + host;
         SetStatus($"Showing {entry.Method} {entry.Url} — {entry.Replaced:N0} values faked" + (changes > 0 ? $", {changes:N0} highlighted." : "."));
     }
 

@@ -84,6 +84,8 @@ Check("US date keeps format", System.Text.RegularExpressions.Regex.IsMatch(vf.Fa
 Check("decimals kept", System.Text.RegularExpressions.Regex.IsMatch(vf.Fake("12.50"), @"^\d{2}\.\d{2}$"));
 Check("bool stays bool", vf.Fake("true") is "true" or "false");
 Check("null kept", vf.Fake("null") == "null");
+Check("product under a name key is not a person", !Data_IsPerson(vf.Fake("Leather-bound journal", "name")));
+Check("person under a name key stays a person", Data_IsPerson(vf.Fake("Jonathan Harker", "name")));
 Check("consistent mapping", vf.Fake("same@x.com", "email") == vf.Fake("same@x.com", "email"));
 
 // Change highlighting.
@@ -115,6 +117,8 @@ void Check(string name, bool ok)
     Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}");
     if (!ok) failures++;
 }
+
+static bool Data_IsPerson(string v) => System.Text.RegularExpressions.Regex.IsMatch(v, @"^[A-Z][a-z]+ [A-Z][a-z]+$");
 
 static string FindSamples()
 {

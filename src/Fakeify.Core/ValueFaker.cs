@@ -215,7 +215,10 @@ public sealed class ValueFaker
             or "createdby" or "updatedby" or "modifiedby" || k.EndsWith("fullname") || k.EndsWith("personname"))
         {
             int words = v.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
-            if (words >= 2 && Regex.IsMatch(v, @"^[\p{L}'.\- ,]+$")) return FullName(v);
+            // Only "Sarah Connor"-shaped values are names; "Leather-bound journal" under a "name" key is not a person.
+            bool personShaped = Regex.IsMatch(v, @"^[\p{L}'.\- ,]+$")
+                && v.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).All(w => char.IsUpper(w[0]) || w is "van" or "von" or "de" or "da" or "del" or "di" or "le" or "la" or "bin" or "al");
+            if (words >= 2 && personShaped) return FullName(v);
             if (k is "name") return FakeText(v);
             return MatchCase(v, Pick(Data.FirstNames));
         }
