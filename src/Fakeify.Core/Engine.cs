@@ -35,6 +35,39 @@ public sealed class FakeOptions
     /// e.g. <c>{"sarah@corp.com": {...}}</c>. Ordinary names like "first_name" are always kept.
     /// </summary>
     public bool PreserveKeys { get; set; } = true;
+
+    // ── Aggressiveness switches (see Aggressiveness.cs). Defaults = level 3, "Balanced". ──
+
+    /// <summary>Swap statuses/categories (active → pending) for another value from the same set.</summary>
+    public bool ReplaceEnums { get; set; } = true;
+
+    /// <summary>Randomise true/false, yes/no, on/off.</summary>
+    public bool ReplaceBooleans { get; set; } = true;
+
+    /// <summary>Change 0/1 flags and small counts (up to 10).</summary>
+    public bool ReplaceSmallNumbers { get; set; } = true;
+
+    /// <summary>Replace every word of free text, not just names and identifiers.</summary>
+    public bool ReplaceAllWords { get; set; }
+
+    /// <summary>Replace prefixes like ORD- and sk_test_ instead of keeping them.</summary>
+    public bool ReplaceCodePrefixes { get; set; }
+
+    /// <summary>Randomise every URL path segment (including api, v2…).</summary>
+    public bool ReplaceUrlShape { get; set; }
+
+    /// <summary>Dates can become any date from 1970 to 2035 instead of moving up to two years.</summary>
+    public bool DatesAnywhere { get; set; }
+
+    /// <summary>Rename every key, property name, column header and XML name (consistently).</summary>
+    public bool RenameAllKeys { get; set; }
+
+    /// <summary>Set all switches to one of the five aggressiveness levels (1 = Light … 5 = Maximum).</summary>
+    public FakeOptions WithLevel(int level)
+    {
+        Aggressiveness.Apply(this, level);
+        return this;
+    }
 }
 
 public sealed record FakeResult(string Output, DataFormat Format, int ReplacedCount, string? Warning);

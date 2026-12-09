@@ -137,14 +137,40 @@ jobs:
           name: windows-app
           path: dist/*
 
-      - name: Capture README screenshot
-        if: github.event_name == 'push'
+      - name: Capture README screenshots
         continue-on-error: true
         shell: pwsh
         run: |
           $p = Start-Process -FilePath out/small/Fakeify.exe -ArgumentList '--screenshot', "$PWD\docs\screenshot.png" -PassThru -Wait
           Write-Host "Screenshot exit code: $($p.ExitCode)"
           if (Test-Path docs/screenshot.png.error.txt) { Get-Content docs/screenshot.png.error.txt; Remove-Item docs/screenshot.png.error.txt }
+
+      - name: Upload screenshots (to review UI changes in pull requests)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: docs/screenshot*.png
+          if-no-files-found: ignore
+
+      - name: Publish pull request screenshots to a preview branch (never merged)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # Committing them to the PR branch would conflict with main's screenshot updates, so they go to
+          # screenshots/pr-<number> instead, which nothing merges.
+          $branch = "screenshots/pr-${{ github.event.pull_request.number }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          New-Item -ItemType Directory -Force ../pr-shots | Out-Null
+          Set-Location ../pr-shots
+          git init -q -b $branch
+          Copy-Item ../${{ github.event.repository.name }}/docs/screenshot*.png . -Force
+          git add *.png
+          git commit -q -m "Screenshots for PR #${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$branch"
+          Write-Host "Screenshots: https://github.com/${{ github.repository }}/tree/$branch"
 
       - name: Commit updated screenshot
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

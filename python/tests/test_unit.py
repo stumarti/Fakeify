@@ -61,6 +61,14 @@ def test_options_become_cli_arguments(fake_cli):
     assert "--fake-keys" not in cmd
 
 
+def test_level_becomes_flag(fake_cli):
+    fakeify.fakeify_text("x", level="maximum")
+    cmd = fake_cli[0]["cmd"]
+    assert cmd[cmd.index("--level") + 1] == "5"
+    with pytest.raises(ValueError):
+        fakeify.fakeify_text("x", level=9)
+
+
 def test_preserve_keys_off_becomes_flag(fake_cli):
     fakeify.fakeify({"a@b.com": 1}, preserve_keys=False)
     assert "--fake-keys" in fake_cli[0]["cmd"]

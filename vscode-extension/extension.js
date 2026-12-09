@@ -111,6 +111,8 @@ function run(context, text, languageId) {
   if (typeof seed === 'number') args.push('--seed', String(seed));
   if (cfg.get('consistentValues') === false) args.push('--no-consistent');
   if (cfg.get('preserveKeys') === false) args.push('--fake-keys');
+  const level = cfg.get('level');
+  if (typeof level === 'number' && level !== 3) args.push('--level', String(level));
 
   return new Promise((resolve, reject) => {
     const child = spawn(cliPath(context), args, { windowsHide: true });

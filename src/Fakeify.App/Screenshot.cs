@@ -54,6 +54,22 @@ internal static class Screenshot
             string Sibling(string suffix) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileNameWithoutExtension(path) + suffix + ".png");
             try
             {
+                var dropDown = form.OpenAggressivenessForScreenshot();
+                Pump(600);
+                if (dropDown != null)
+                {
+                    Save(dropDown, Sibling("-aggressiveness"));
+                    dropDown.Close();
+                }
+                Pump(200);
+            }
+            catch (Exception ex)
+            {
+                File.AppendAllText(path + ".error.txt", "Aggressiveness screenshot: " + ex);
+            }
+
+            try
+            {
                 using var about = new AboutForm { StartPosition = FormStartPosition.Manual, Location = new Point(60, 60) };
                 about.Show(form);
                 Pump(500);
@@ -62,7 +78,7 @@ internal static class Screenshot
             }
             catch (Exception ex)
             {
-                File.WriteAllText(path + ".error.txt", "About screenshot: " + ex);
+                File.AppendAllText(path + ".error.txt", "About screenshot: " + ex);
             }
 
             try
@@ -72,7 +88,7 @@ internal static class Screenshot
             }
             catch (Exception ex)
             {
-                File.WriteAllText(path + ".error.txt", "Server screenshot: " + ex);
+                File.AppendAllText(path + ".error.txt", "Server screenshot: " + ex);
             }
             finally
             {
@@ -118,7 +134,8 @@ internal static class Screenshot
         using var http = new HttpClient();
         foreach (var url in new[] { "https://api.example.com/v1/accounts", "http://127.0.0.1:5598/api/orders/88123" })
         {
-            try { http.GetAsync("http://127.0.0.1:5599/proxy/" + url).GetAwaiter().GetResult().Dispose(); }
+            // Run the request off the UI thread and keep pumping messages: the server reads the app's settings on the UI thread.
+            try { RunOnUi(Task.Run(async () => (await http.GetAsync("http://127.0.0.1:5599/proxy/" + url)).Dispose())); }
             catch { /* the first one may fail without internet; it still shows in the log */ }
             Pump(200);
         }

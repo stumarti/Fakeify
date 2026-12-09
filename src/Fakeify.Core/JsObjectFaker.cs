@@ -85,7 +85,7 @@ internal static class JsObjectFaker
                     break;
 
                 case Kind.Ident:
-                    if (isKey) { lastKey = raw; sb.Append(raw); break; }
+                    if (isKey) { lastKey = raw; sb.Append(f.FakeKey(raw)); break; }
                     if (stack.Count > 0 && raw is "true" or "false" or "True" or "False") sb.Append(f.FakeBoolLiteral(raw));
                     else sb.Append(raw); // null, None, undefined, function names, new Date(...) …
                     break;

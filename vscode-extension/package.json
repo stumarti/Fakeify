@@ -53,6 +53,19 @@
           "default": true,
           "description": "The same real value always becomes the same fake value, so IDs and emails still match across rows."
         },
+        "fakeify.level": {
+          "type": "integer",
+          "default": 3,
+          "enum": [1, 2, 3, 4, 5],
+          "enumDescriptions": [
+            "Light — only personal and identifying values change",
+            "Gentle — statuses and categories are swapped too",
+            "Balanced — booleans and small numbers change too (default)",
+            "Aggressive — every occurrence differs, all words in sentences, prefixes and URL paths replaced, data keys faked",
+            "Maximum — replaces all text including every key; only the structure is kept"
+          ],
+          "description": "How aggressively to fake."
+        },
         "fakeify.preserveKeys": {
           "type": "boolean",
           "default": true,
