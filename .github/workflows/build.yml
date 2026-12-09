@@ -153,23 +153,24 @@ jobs:
           path: docs/screenshot*.png
           if-no-files-found: ignore
 
-      - name: Commit screenshots to the pull request branch (so they can be reviewed)
+      - name: Publish pull request screenshots to a preview branch (never merged)
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         shell: pwsh
         run: |
+          # Committing them to the PR branch would conflict with main's screenshot updates, so they go to
+          # screenshots/pr-<number> instead, which nothing merges.
+          $branch = "screenshots/pr-${{ github.event.pull_request.number }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin "${{ github.head_ref }}"
-          git worktree add ../pr-shots "origin/${{ github.head_ref }}"
-          Copy-Item docs/screenshot*.png ../pr-shots/docs/ -Force
+          New-Item -ItemType Directory -Force ../pr-shots | Out-Null
           Set-Location ../pr-shots
-          git add docs/screenshot*.png
-          git diff --cached --quiet
-          if ($LASTEXITCODE -ne 0) {
-            git commit -m "Update screenshots [skip ci]"
-            git push origin "HEAD:${{ github.head_ref }}"
-          } else { Write-Host "Screenshots unchanged." }
+          git init -q -b $branch
+          Copy-Item ../${{ github.event.repository.name }}/docs/screenshot*.png . -Force
+          git add *.png
+          git commit -q -m "Screenshots for PR #${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$branch"
+          Write-Host "Screenshots: https://github.com/${{ github.repository }}/tree/$branch"
 
       - name: Commit updated screenshot
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
