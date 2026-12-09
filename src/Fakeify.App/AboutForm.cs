@@ -8,7 +8,12 @@ internal sealed class AboutForm : Form
     private static readonly Color Accent = Color.FromArgb(91, 33, 182);
     private static readonly Color Muted = Color.FromArgb(100, 98, 115);
 
-    public AboutForm()
+    public AboutForm() : this(null, true, null) { }
+
+    /// <param name="checkNow">Runs a manual update check (null hides the button).</param>
+    /// <param name="autoCheck">Whether automatic checks are on.</param>
+    /// <param name="setAutoCheck">Called when the checkbox changes.</param>
+    public AboutForm(Func<Task>? checkNow, bool autoCheck, Action<bool>? setAutoCheck)
     {
         Text = "About Fakeify";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -18,7 +23,7 @@ internal sealed class AboutForm : Form
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
-        ClientSize = new Size(480, 372);
+        ClientSize = new Size(480, 408);
         BackColor = Color.White;
         Font = new Font("Segoe UI", 9.75F);
 
@@ -71,7 +76,7 @@ internal sealed class AboutForm : Form
             Text = "OK",
             DialogResult = DialogResult.OK,
             Size = new Size(88, 30),
-            Location = new Point(368, 326),
+            Location = new Point(368, 362),
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(124, 58, 237),
             ForeColor = Color.White,
@@ -80,7 +85,17 @@ internal sealed class AboutForm : Form
         AcceptButton = ok;
         CancelButton = ok;
 
-        Controls.AddRange(new Control[] { icon, name, version, description, links, license, ok });
+        var check = new Button { Text = "Check for updates", Size = new Size(150, 30), Location = new Point(24, 326), FlatStyle = FlatStyle.Flat, BackColor = Color.White, Visible = checkNow != null };
+        check.Click += async (_, _) =>
+        {
+            check.Enabled = false;
+            check.Text = "Checking…";
+            try { await checkNow!(); }
+            finally { if (!check.IsDisposed) { check.Enabled = true; check.Text = "Check for updates"; } }
+        };
+        var auto = new CheckBox { Text = "Check automatically once a day", AutoSize = true, Location = new Point(186, 332), Checked = autoCheck, Visible = setAutoCheck != null };
+        auto.CheckedChanged += (_, _) => setAutoCheck?.Invoke(auto.Checked);
+        Controls.AddRange(new Control[] { icon, name, version, description, links, license, check, auto, ok });
     }
 
     public static string Version

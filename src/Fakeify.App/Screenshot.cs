@@ -94,7 +94,7 @@ internal static class Screenshot
 
             try
             {
-                using var about = new AboutForm { StartPosition = FormStartPosition.Manual, Location = new Point(60, 60) };
+                using var about = new AboutForm(() => Task.CompletedTask, true, _ => { }) { StartPosition = FormStartPosition.Manual, Location = new Point(60, 60) };
                 about.Show(form);
                 Pump(500);
                 Save(about, Sibling("-about"));

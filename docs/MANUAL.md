@@ -51,11 +51,25 @@ Or download the pieces individually:
 | `fakeify-server-<platform>` | The agent server without the app (for servers, Docker, other OSes). |
 | `fakeify-cli-<platform>` | The command-line tool. |
 
-Put `Fakeify.exe` anywhere (Desktop, `C:\Tools`…) and double-click it. There is no installer and nothing is written
-outside `%APPDATA%\Fakeify`, where your preferences are kept.
+The standalone `Fakeify.exe` needs no installation: put it anywhere (Desktop, `C:\Tools`…) and double-click it.
+Either way, nothing is written outside the install folder and `%APPDATA%\Fakeify`, where your preferences are kept.
 
-> **Windows SmartScreen** may say "Windows protected your PC" because the file isn't code-signed.
+> **Windows SmartScreen** may say "Windows protected your PC" because the files aren't code-signed.
 > Click **More info → Run anyway**. You only need to do this once.
+
+### Updates
+
+Fakeify checks GitHub once a day for a newer **published** release (drafts don't count). When there is one, an
+**⬆ Update to x.y.z** link appears on the right of the status bar. Click it to see what's new, then **Install now**,
+**Later** or **Skip this version**.
+
+- Installed with `Fakeify-Setup`: the new installer runs silently, closes Fakeify and reopens it.
+- Running a standalone `Fakeify.exe`: the new exe replaces the old one and Fakeify restarts. (It needs to be in a folder you can write to.)
+
+Downloads come only from this repository's GitHub releases and are checked against the SHA-256 GitHub publishes for
+each file. **About → Check for updates** checks right away; untick *Check automatically once a day* to stop the daily
+check. The VS Code extension shows a notice for new releases too (setting `fakeify.checkForUpdates`).
+
 
 ## 2. The Windows app
 

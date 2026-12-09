@@ -45,6 +45,8 @@ public sealed class MainForm : Form
     private readonly Button _serverToggle;
     private readonly ToolStripStatusLabel _status;
     private readonly ToolStripStatusLabel _detected;
+    private readonly ToolStripStatusLabel _updateLink;
+    private UpdateInfo? _update;
     private readonly ToolTip _tips = new();
     private readonly System.Windows.Forms.Timer _scrollSync = new() { Interval = 80 };
     private readonly List<DataFormat> _formats = FakeEngine.DisplayNames.Keys.ToList();
@@ -156,7 +158,11 @@ public sealed class MainForm : Form
         _tips.SetToolTip(manual, "Open the user manual on GitHub (F1)");
         var about = MakeButton("About");
         about.Margin = new Padding(6, 0, 0, 0);
-        about.Click += (_, _) => { using var dlg = new AboutForm(); dlg.ShowDialog(this); };
+        about.Click += (_, _) =>
+        {
+            using var dlg = new AboutForm(() => CheckForUpdatesAsync(manual: true), _settings.AutoUpdateCheck, on => _settings.AutoUpdateCheck = on);
+            dlg.ShowDialog(this);
+        };
         actionsRight.Controls.AddRange(new Control[] { _serverToggle, manual, about });
         actionBar.Controls.Add(actions);
         actionBar.Controls.Add(actionsRight);
@@ -248,7 +254,9 @@ public sealed class MainForm : Form
         var statusStrip = new StatusStrip { BackColor = Color.White, SizingGrip = true };
         _status = new ToolStripStatusLabel("Paste or type data on the left — it's fakeified as you go. Or press Paste & Fakeify.") { Spring = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted };
         _detected = new ToolStripStatusLabel("") { ForeColor = AccentDark, Font = new Font(Font, FontStyle.Bold) };
-        statusStrip.Items.AddRange(new ToolStripItem[] { _status, _detected });
+        _updateLink = new ToolStripStatusLabel { IsLink = true, Visible = false, LinkColor = Color.FromArgb(22, 128, 61), ActiveLinkColor = Color.FromArgb(22, 101, 52), Font = new Font(Font, FontStyle.Bold), Margin = new Padding(12, 3, 4, 2) };
+        _updateLink.Click += (_, _) => { if (_update != null) ShowUpdate(_update); };
+        statusStrip.Items.AddRange(new ToolStripItem[] { _status, _detected, _updateLink });
 
         Controls.Add(_main);
         Controls.Add(optionsLine);
@@ -276,7 +284,16 @@ public sealed class MainForm : Form
             if (_settings.ServerPanelOpen) SetServerPanel(true);
         };
         Resize += (_, _) => CenterSplitter();
-        Shown += (_, _) => { _input.Select(0, 0); _input.Focus(); };
+        Shown += async (_, _) =>
+        {
+            _input.Select(0, 0);
+            _input.Focus();
+            if (!_demo && _settings.AutoUpdateCheck && DateTime.UtcNow - _settings.LastUpdateCheck > TimeSpan.FromHours(20))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(4));
+                if (!IsDisposed) await CheckForUpdatesAsync(manual: false);
+            }
+        };
     }
 
     // ───────────────────────────── fakeify ─────────────────────────────
@@ -406,6 +423,65 @@ public sealed class MainForm : Form
         }
         if (showStatus) SetStatus("Couldn't open the clipboard — another app is using it. Try again.", error: true);
         return false;
+    }
+
+    // ───────────────────────────── updates ─────────────────────────────
+
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        try
+        {
+            var update = await Updater.CheckAsync();
+            _settings.LastUpdateCheck = DateTime.UtcNow;
+            if (update == null)
+            {
+                if (manual) MessageBox.Show(this, $"You have the latest version ({Updater.CurrentVersion.ToString(3)}).", "Fakeify", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            _update = update;
+            _updateLink.Text = $"⬆ Update to {update.Version.ToString(3)}";
+            _updateLink.Visible = true;
+            if (manual || update.Version.ToString(3) != _settings.SkippedVersion)
+            {
+                if (manual) ShowUpdate(update);
+                else SetStatus($"Fakeify {update.Version.ToString(3)} is available — click \"Update\" on the right.");
+            }
+            else _updateLink.Visible = false; // skipped version: stay quiet
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            if (manual) MessageBox.Show(this, "Couldn't check for updates: " + ex.Message, "Fakeify", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private async void ShowUpdate(UpdateInfo update)
+    {
+        using var dlg = new UpdateForm(update);
+        dlg.ShowDialog(this);
+        if (dlg.Result == UpdateForm.Choice.Skip)
+        {
+            _settings.SkippedVersion = update.Version.ToString(3);
+            _updateLink.Visible = false;
+            return;
+        }
+        if (dlg.Result != UpdateForm.Choice.Install) return;
+
+        _updateLink.Visible = false;
+        try
+        {
+            var progress = new Progress<int>(p => SetStatus($"Downloading Fakeify {update.Version.ToString(3)}… {p}%"));
+            if (await Updater.InstallAsync(update, progress))
+            {
+                SetStatus("Installing the update…");
+                Close();
+            }
+        }
+        catch (Exception ex)
+        {
+            _updateLink.Visible = true;
+            SetStatus("Update failed: " + ex.Message, error: true);
+            MessageBox.Show(this, ex.Message, "Fakeify update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // ───────────────────────────── aggressiveness ─────────────────────────────
