@@ -27,7 +27,21 @@ a bug report or a demo without showing the real thing.
 
 ## 1. Install
 
-Download from the [Releases page](https://github.com/stumarti/Fakeify/releases). Every release contains:
+Download from the [Releases page](https://github.com/stumarti/Fakeify/releases).
+
+**The easy way: `Fakeify-Setup-<version>.exe`.** Run it and pick what you want:
+
+- **Fakeify app** (always), with Start menu and optional desktop shortcuts
+- **Command line** — `fakeify`, added to your PATH
+- **Agent server** — `fakeify-server` (the app has it built in too), with a Start menu shortcut
+- **VS Code extension** — offered when VS Code is installed
+- **Python package and pytest fixture** — offered when Python is installed (`pip install --user`)
+
+It installs for your user only, without admin rights; choose *Install for all users* when asked to install machine-wide.
+Uninstall from **Settings → Apps** — it also removes the PATH entry, the VS Code extension and the Python package.
+Silent install: `Fakeify-Setup-<version>.exe /VERYSILENT /COMPONENTS=app,cli,server,vscode,python /TASKS=addtopath`.
+
+Or download the pieces individually:
 
 | File | What it is |
 |---|---|
