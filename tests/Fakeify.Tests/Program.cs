@@ -1,0 +1,97 @@
+using System.Text.Json;
+using System.Xml.Linq;
+using Fakeify.Core;
+
+// Lightweight test runner (no external packages): fakes every sample file and checks
+// that the format is detected correctly, the output still parses, and values actually changed.
+
+string samples = args.FirstOrDefault(a => !a.StartsWith("-")) ?? FindSamples();
+bool verbose = args.Contains("-v");
+int failures = 0;
+
+var expected = new Dictionary<string, DataFormat>
+{
+    ["customers.json"] = DataFormat.Json,
+    ["orders.jsonl"] = DataFormat.JsonLines,
+    ["invoice.xml"] = DataFormat.Xml,
+    ["soap-response.xml"] = DataFormat.Xml,
+    ["employees.csv"] = DataFormat.Csv,
+    ["products.tsv"] = DataFormat.Tsv,
+    ["config.yaml"] = DataFormat.Yaml,
+    ["app.env"] = DataFormat.KeyValue,
+    ["settings.toml"] = DataFormat.KeyValue,
+    ["users.sql"] = DataFormat.Sql,
+    ["table.md"] = DataFormat.MarkdownTable,
+    ["query.txt"] = DataFormat.QueryString,
+    ["http-response.txt"] = DataFormat.Http,
+    ["page.html"] = DataFormat.Html,
+    ["server.log"] = DataFormat.PlainText,
+};
+
+foreach (var (file, fmt) in expected)
+{
+    string input = File.ReadAllText(Path.Combine(samples, file));
+    var result = FakeEngine.Fakeify(input, DataFormat.Auto, new FakeOptions { Seed = 42 });
+    var problems = new List<string>();
+    if (result.Format != fmt) problems.Add($"detected {result.Format}, expected {fmt}");
+    if (result.Warning != null) problems.Add(result.Warning);
+    if (result.ReplacedCount == 0) problems.Add("nothing was replaced");
+    if (result.Output == input) problems.Add("output identical to input");
+
+    try
+    {
+        switch (fmt)
+        {
+            case DataFormat.Json: JsonDocument.Parse(result.Output); break;
+            case DataFormat.JsonLines:
+                foreach (var l in result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries)) JsonDocument.Parse(l);
+                break;
+            case DataFormat.Xml: XDocument.Parse(result.Output); break;
+            case DataFormat.Http:
+                var body = result.Output[(result.Output.IndexOf("\n\n", StringComparison.Ordinal) + 2)..];
+                JsonDocument.Parse(body);
+                break;
+        }
+    }
+    catch (Exception ex) { problems.Add("output no longer parses: " + ex.Message); }
+
+    // Same number of lines = layout preserved.
+    if (input.Split('\n').Length != result.Output.Split('\n').Length) problems.Add("line count changed");
+
+    // Determinism with a seed.
+    var again = FakeEngine.Fakeify(input, DataFormat.Auto, new FakeOptions { Seed = 42 });
+    if (again.Output != result.Output) problems.Add("seeded output is not reproducible");
+
+    Console.WriteLine($"{(problems.Count == 0 ? "PASS" : "FAIL")}  {file,-20} {result.Format,-14} {result.ReplacedCount,3} values");
+    foreach (var p in problems) Console.WriteLine("      - " + p);
+    if (verbose) Console.WriteLine(result.Output + "\n");
+    failures += problems.Count == 0 ? 0 : 1;
+}
+
+// Spot checks on individual values.
+var vf = new ValueFaker(new FakeOptions { Seed = 7 });
+Check("email stays an email", ValueFaker.RxEmail.IsMatch(vf.Fake("bob@corp.com", "email")));
+Check("uuid stays a uuid", ValueFaker.RxUuid.IsMatch(vf.Fake("3f1c2a9e-7b4d-4e2a-9c1f-5d8e2b7a6c10")));
+Check("ipv4 stays ipv4", ValueFaker.RxIpv4.IsMatch(vf.Fake("10.0.0.1")));
+Check("date keeps format", System.Text.RegularExpressions.Regex.IsMatch(vf.Fake("2024-03-15"), @"^\d{4}-\d{2}-\d{2}$"));
+Check("US date keeps format", System.Text.RegularExpressions.Regex.IsMatch(vf.Fake("03/14/2019"), @"^\d{2}/\d{2}/\d{4}$"));
+Check("decimals kept", System.Text.RegularExpressions.Regex.IsMatch(vf.Fake("12.50"), @"^\d{2}\.\d{2}$"));
+Check("bool stays bool", vf.Fake("true") is "true" or "false");
+Check("null kept", vf.Fake("null") == "null");
+Check("consistent mapping", vf.Fake("same@x.com", "email") == vf.Fake("same@x.com", "email"));
+
+Console.WriteLine(failures == 0 ? "\nAll tests passed." : $"\n{failures} test(s) failed.");
+return failures == 0 ? 0 : 1;
+
+void Check(string name, bool ok)
+{
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}");
+    if (!ok) failures++;
+}
+
+static string FindSamples()
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "samples"))) dir = dir.Parent;
+    return dir == null ? "samples" : Path.Combine(dir.FullName, "samples");
+}

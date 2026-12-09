@@ -1,0 +1,5 @@
+2024-10-15 08:12:31,442 INFO  Login success user=jsmith email=john.smith@example.org ip=198.51.100.23
+2024-10-15 08:12:35,101 WARN  Payment declined for card 4111 1111 1111 1111 amount $249.99 (order 77123)
+2024-10-15 08:13:02,870 ERROR Timeout calling https://api.partner.io/v2/accounts/55123 after 3000 ms
+Customer: Jane Doe
+Phone: (555) 444-1212

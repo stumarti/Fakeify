@@ -1,0 +1,2 @@
+{"order_id": "ORD-2024-00017", "customer_email": "j.doe@contoso.com", "amount": 129.99, "currency": "USD", "placed_at": "2024-06-01T14:22:05Z"}
+{"order_id": "ORD-2024-00018", "customer_email": "mike_r@fabrikam.net", "amount": 54.10, "currency": "EUR", "placed_at": "2024-06-02T08:01:44Z"}

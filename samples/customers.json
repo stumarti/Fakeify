@@ -1,0 +1,23 @@
+{
+  "customers": [
+    {
+      "id": 1042,
+      "uuid": "3f1c2a9e-7b4d-4e2a-9c1f-5d8e2b7a6c10",
+      "first_name": "Sarah",
+      "last_name": "Connor",
+      "email": "sarah.connor@cyberdyne.com",
+      "phone": "+1 (555) 201-8842",
+      "address": { "street": "1984 Tech Blvd", "city": "Los Angeles", "state": "CA", "zip": "90012" },
+      "created_at": "2024-03-15T09:42:17Z",
+      "last_login": 1717171717,
+      "balance": 2450.75,
+      "is_active": true,
+      "status": "active",
+      "tags": ["vip", "newsletter"],
+      "website": "https://www.cyberdyne.com/team/sarah",
+      "notes": "Prefers email contact. Renewal due next quarter."
+    }
+  ],
+  "total": 1,
+  "next_page": null
+}

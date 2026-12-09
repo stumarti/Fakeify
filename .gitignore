@@ -1,0 +1,11 @@
+bin/
+obj/
+out/
+dist/
+*.user
+*.suo
+.vs/
+node_modules/
+*.vsix
+vscode-extension/bin/
+docs/*.error.txt

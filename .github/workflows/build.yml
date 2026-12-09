@@ -1,0 +1,120 @@
+name: Build
+
+# Every push/merge to main → build, test, publish Fakeify.exe and create a versioned DRAFT release.
+# Pull requests → build and test only. Review the draft under Releases and click "Publish" when happy.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/screenshot.png'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Work out version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$proj = Get-Content src/Fakeify.App/Fakeify.App.csproj
+          $base = ($proj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
+          $parts = $base.Split('.')
+          $version = "$($parts[0]).$($parts[1]).${{ github.run_number }}"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $version"
+
+      - name: Test
+        run: dotnet run --project tests/Fakeify.Tests -c Release
+
+      - name: Publish (single file, needs .NET 8 Desktop Runtime)
+        run: >
+          dotnet publish src/Fakeify.App/Fakeify.App.csproj -c Release -r win-x64
+          --self-contained false
+          -p:PublishSingleFile=true
+          -p:Version=${{ steps.version.outputs.version }}
+          -o out/small
+
+      - name: Publish (single file, self-contained — runs anywhere)
+        run: >
+          dotnet publish src/Fakeify.App/Fakeify.App.csproj -c Release -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:Version=${{ steps.version.outputs.version }}
+          -o out/standalone
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item out/standalone/Fakeify.exe dist/Fakeify.exe
+          Copy-Item out/small/Fakeify.exe dist/Fakeify-small.exe
+          Get-ChildItem dist | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fakeify-${{ steps.version.outputs.version }}
+          path: dist/*.exe
+
+      - name: Capture README screenshot
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath out/small/Fakeify.exe -ArgumentList '--screenshot', "$PWD\docs\screenshot.png" -PassThru -Wait
+          Write-Host "Screenshot exit code: $($p.ExitCode)"
+          if (Test-Path docs/screenshot.png.error.txt) { Get-Content docs/screenshot.png.error.txt; Remove-Item docs/screenshot.png.error.txt }
+
+      - name: Commit updated screenshot
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshot.png
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Update screenshot [skip ci]"
+            git push
+          } else { Write-Host "Screenshot unchanged." }
+
+      - name: Create draft release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Fakeify v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          draft: true
+          generate_release_notes: true
+          body: |
+            ## Download
+            - **Fakeify.exe** — standalone, runs on any 64-bit Windows 10/11 PC (no install).
+            - **Fakeify-small.exe** — tiny build, needs the free [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
+
+            Windows SmartScreen may warn because the app isn't code-signed: click **More info → Run anyway**.
+          files: dist/*.exe

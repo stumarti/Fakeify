@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<invoice number="INV-88231" date="2024-11-02">
+  <customer id="C-5521">
+    <name>Jonathan Harker</name>
+    <email>jharker@exeter-law.co.uk</email>
+    <phone>+44 20 7946 0321</phone>
+    <address>
+      <street>14 Carfax Lane</street>
+      <city>Exeter</city>
+      <postcode>EX1 1AA</postcode>
+    </address>
+  </customer>
+  <line sku="BK-1897" qty="2" price="19.99">Leather-bound journal</line>
+  <total currency="GBP">39.98</total>
+  <paid>false</paid>
+</invoice>

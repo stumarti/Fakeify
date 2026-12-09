@@ -1,0 +1,1 @@
+https://shop.example.com/search?user_id=88123&email=kate%40bishop.io&name=Kate+Bishop&since=2024-05-01&limit=25

@@ -1,0 +1,23 @@
+# Service configuration
+service:
+  name: billing-api
+  owner: Grace Hopper
+  contact_email: grace.hopper@navy.mil
+  port: 8443
+  debug: false
+database:
+  host: db01.internal.acme.com
+  user: billing_svc
+  password: "S3cr3t!Passw0rd"
+  created: 2023-01-17
+admins:
+  - name: Ada Lovelace
+    email: ada@analytical.org
+    phone: 555-867-5309
+  - name: Alan Turing
+    email: alan@bletchley.uk
+    phone: 555-123-4567
+allowed_ips: [10.1.2.3, 10.1.2.4]
+motd: |
+  Welcome to the billing service.
+  Unauthorized access is prohibited.

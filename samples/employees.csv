@@ -1,0 +1,4 @@
+employee_id,first_name,last_name,email,department,hire_date,salary,manager,ip_address
+E1001,Alice,Nguyen,alice.nguyen@globex.com,Engineering,03/14/2019,"98,500.00",Bob Stone,192.168.1.24
+E1002,Marcus,Lee,marcus.lee@globex.com,Sales,11/02/2021,"72,000.00",Dana Whitt,10.0.4.17
+E1003,Priya,Shah,priya.shah@globex.com,"Research, Applied",07/30/2022,"105,250.00",Bob Stone,172.16.0.9
