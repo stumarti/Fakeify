@@ -27,6 +27,7 @@
 | 🧩 | **VS Code extension** — fakeify a selection or file from the right-click menu. | `fakeify-vscode-<platform>.vsix` from [Releases](../../releases) |
 | 🌐 | **Web service for agents** — call live URLs *through* Fakeify and get faked responses. | `fakeify-server-*` from [Releases](../../releases) or Docker |
 | ⌨️ | **Command line** — `fakeify < real.json > fake.json` | `fakeify-cli-<platform>` from [Releases](../../releases) |
+| 🐍 | **Python / pytest** — `fakeify(data)` and a `fakeify` fixture for unit tests. | `fakeify-*.whl` from [Releases](../../releases) · [python/](python/) |
 
 ## The Windows app
 
@@ -158,6 +159,20 @@ fakeify data.csv -o fake.csv
 fakeify --list-formats
 ```
 
+## Python and pytest
+
+```python
+from fakeify import fakeify
+
+def test_report_never_shows_real_emails(fakeify):        # pytest fixture, seeded per test
+    customers = fakeify(json.load(open("tests/data/customers.json")))
+    assert "@cyberdyne.com" not in build_report(customers)
+
+fake = fakeify({"email": "sarah@corp.com", "age": 41})     # dict in → dict out, same keys and types
+```
+
+Install the wheel from [Releases](../../releases) and put the `fakeify` CLI on your PATH. Details: [python/README.md](python/README.md).
+
 ## Building it yourself
 
 Needs the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
@@ -177,6 +192,7 @@ echo '{"email":"a@b.com"}' | dotnet run --project src/Fakeify.Cli
 | `src/Fakeify.Proxy` | The web service / proxy for agents (shared by the app and the server). |
 | `src/Fakeify.Server` | Standalone server executable and Dockerfile. |
 | `vscode-extension` | VS Code extension (plain JavaScript, no build step). |
+| `python` | Python package with `fakeify()` and the pytest fixture, plus its pytest suite. |
 | `tests/Fakeify.Tests` | Fakes every file in `samples/` and checks format, parsing and reproducibility. |
 
 ### Releases

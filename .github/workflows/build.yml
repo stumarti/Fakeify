@@ -49,6 +49,56 @@ jobs:
           dotnet-version: 8.0.x
       - run: dotnet run --project tests/Fakeify.Tests -c Release
 
+  python:
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.13']
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Build CLI and start a server for the integration tests
+        run: |
+          dotnet publish src/Fakeify.Cli/Fakeify.Cli.csproj -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -o out/cli
+          dotnet build src/Fakeify.Server/Fakeify.Server.csproj -c Release
+          FAKEIFY_ALLOW_PRIVATE=true FAKEIFY_PORT=5590 nohup dotnet src/Fakeify.Server/bin/Release/net8.0/fakeify-server.dll > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5590/health && break; sleep 1; done
+
+      - name: Test Python package
+        working-directory: python
+        env:
+          FAKEIFY_CLI: ${{ github.workspace }}/out/cli/fakeify
+          FAKEIFY_SERVER: http://127.0.0.1:5590
+        run: |
+          sed -i "s/^version = .*/version = \"$VERSION\"/" pyproject.toml
+          sed -i "s/^__version__ = .*/__version__ = \"$VERSION\"/" src/fakeify/__init__.py
+          python -m pip install -e ".[test]"
+          python -m pytest -v -rs
+
+      - name: Build wheel
+        if: matrix.python == '3.13'
+        working-directory: python
+        run: |
+          python -m pip install build
+          python -m build --outdir ../dist
+          ls -lh ../dist
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.python == '3.13'
+        with:
+          name: python
+          path: dist/*
+
   windows-app:
     needs: [version, test]
     runs-on: windows-latest
@@ -189,7 +239,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [version, windows-app, server, cli-and-vscode]
+    needs: [version, windows-app, server, cli-and-vscode, python]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -223,6 +273,9 @@ jobs:
             `http://127.0.0.1:5577/proxy/https://any-api/...` to get faked responses. See the README.
 
             **Command line** — `fakeify-cli-<platform>`: `fakeify < real.json > fake.json`.
+
+            **Python / pytest** — `pip install fakeify-<version>-py3-none-any.whl`, then `fakeify(data)` or the `fakeify` pytest fixture.
+            Needs the `fakeify` CLI on your PATH (or `FAKEIFY_CLI` / `FAKEIFY_SERVER`).
 
             Windows SmartScreen may warn because the files aren't code-signed: click **More info → Run anyway**.
           files: dist/*

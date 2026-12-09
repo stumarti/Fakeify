@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fakeify"
+version = "1.0.0"
+description = "Realistic fake data for unit tests and AI agents: same structure and types, none of the real values."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "stumarti" }]
+keywords = ["fake data", "test data", "anonymize", "pytest", "fixtures", "mock"]
+classifiers = [
+  "Framework :: Pytest",
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Software Development :: Testing",
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/stumarti/Fakeify"
+Documentation = "https://github.com/stumarti/Fakeify/blob/main/docs/MANUAL.md"
+
+# Registers the `fakeify` pytest fixture automatically when the package is installed.
+[project.entry-points.pytest11]
+fakeify = "fakeify.pytest_plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "integration: needs the real fakeify CLI (FAKEIFY_CLI or fakeify on PATH)",
+  "server: needs a running Fakeify server (FAKEIFY_SERVER)",
+]

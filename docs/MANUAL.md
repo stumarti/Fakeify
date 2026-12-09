@@ -16,6 +16,7 @@ a bug report or a demo without showing the real thing.
 6. [VS Code extension](#6-vs-code-extension)
 7. [Command line](#7-command-line)
 8. [Standalone server and Docker](#8-standalone-server-and-docker)
+   · [Python and pytest](#python-and-pytest)
 9. [Supported formats](#9-supported-formats)
 10. [How values are faked](#10-how-values-are-faked)
 11. [Privacy and safety](#11-privacy-and-safety)
@@ -208,6 +209,29 @@ docker run -p 5577:5577 -e FAKEIFY_API_KEY=s3cret fakeify-server
 | Upstream timeout (s) | `--timeout` | `FAKEIFY_TIMEOUT` | 30 |
 
 Each request is printed to the console. Open `http://127.0.0.1:5577/` in a browser for a short help page.
+
+### Python and pytest
+
+Install `fakeify-<version>-py3-none-any.whl` from the releases with `pip install`, and put the `fakeify` CLI on your
+`PATH` (rename `fakeify-cli-<platform>` to `fakeify`), or set `FAKEIFY_CLI` to its path, or `FAKEIFY_SERVER` to a
+running server.
+
+```python
+from fakeify import fakeify, fakeify_text, fakeify_file
+
+fakeify({"email": "sarah@corp.com", "age": 41})       # dict/list in → dict/list out
+fakeify_text(sql_dump, "sql", seed=42)               # any format as text, reproducible
+fakeify_file("export.csv", out="tests/data/export.csv")
+```
+
+The package adds a **`fakeify` pytest fixture**, seeded from each test's id so the fake data is the same on every run:
+
+```python
+def test_parser(fakeify):
+    rows = fakeify(load("customers.json"))
+```
+
+`pytest --fakeify-seed 7` gives every test different (but still stable) data; `pytest --fakeify-random` gives new data every run.
 
 ## 9. Supported formats
 

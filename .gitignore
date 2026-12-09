@@ -9,3 +9,7 @@ node_modules/
 *.vsix
 vscode-extension/bin/
 docs/*.error.txt
+__pycache__/
+*.egg-info/
+.pytest_cache/
+python/build/
