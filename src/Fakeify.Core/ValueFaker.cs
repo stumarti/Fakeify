@@ -579,15 +579,16 @@ public sealed class ValueFaker
     private string FakeText(string v, bool useLorem = false)
     {
         if (!useLorem && WordCount(v) >= 4 && !Options.ReplaceAllWords) return FakeSentence(v);
-        // Replace each word with a random word of similar length; keep case, punctuation, spacing and numbers' shape.
-        return Regex.Replace(v, @"[\p{L}']+|\d+", m =>
+        // Emails, URLs, numbers and dates inside the text get their proper fakes (an email must stay on a reserved
+        // example domain); every other word is replaced with a random word of similar length, keeping case and punctuation.
+        return PlainTextFaker.FakeTokens(v, this, gap => Regex.Replace(gap, @"[\p{L}']+|\d+", m =>
         {
             string w = m.Value;
             if (char.IsDigit(w[0])) return DigitShape(w);
             if (w.Length == 1 && (w == "I" || w == "a" || w == "A")) return w;
             string pool = useLorem ? PickBySize(Data.Lorem, w.Length) : PickBySize(Data.Words, w.Length);
             return MatchCase(w, pool);
-        });
+        }));
     }
 
     /// <summary>Free text in plain-text formats: with "replace every word" on, nothing readable is left.</summary>

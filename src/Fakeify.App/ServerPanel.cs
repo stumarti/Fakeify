@@ -17,6 +17,7 @@ internal sealed class ServerPanel : UserControl
     private readonly ListView _log;
     private readonly List<Control> _settingsControls = new();
     private ProxyHost? _host;
+    private string? _pemPath;
     private bool _busy;
 
     /// <summary>A request in the log was clicked.</summary>
@@ -29,6 +30,9 @@ internal sealed class ServerPanel : UserControl
     public event Action<bool>? RunningChanged;
 
     public bool IsRunning => _host != null;
+
+    /// <summary>Proxy, sign-in and proxy-mode settings (edited in the settings dialog).</summary>
+    public ServerOptions Options { get; set; } = new();
 
     /// <summary>Gives the server the app's current aggressiveness switches.</summary>
     public Func<Fakeify.Core.FakeOptions>? OptionsProvider { get; set; }
@@ -85,12 +89,28 @@ internal sealed class ServerPanel : UserControl
         tips.SetToolTip(copyUrl, "Put the address in front of any URL, e.g. …/proxy/https://api.example.com/users");
 
         var copyInstr = SmallButton("Copy agent instructions", border);
-        copyInstr.Click += (_, _) => CopyText(ProxyHost.AgentInstructions(CurrentBaseUrl(), ApiKey.Length > 0 ? ApiKey : null), "Agent instructions copied — paste them into your agent's prompt.");
+        copyInstr.Click += (_, _) => CopyText(
+            ProxyHost.AgentInstructions(CurrentBaseUrl(), ApiKey.Length > 0 ? ApiKey : null,
+                Options.ProxyMode ? (_host?.ProxyUrl ?? $"http://127.0.0.1:{Options.ProxyPort}") : null,
+                Options.ProxyMode && Options.InterceptHttps ? _pemPath : null),
+            "Agent instructions copied — paste them into your agent's prompt.");
+
+        var settingsButton = SmallButton("Settings…", border);
+        settingsButton.Click += (_, _) =>
+        {
+            using var dlg = new ServerSettingsForm(Options, IsRunning);
+            if (dlg.ShowDialog(FindForm()) == DialogResult.OK)
+            {
+                Options = dlg.Result;
+                StatusMessage?.Invoke(IsRunning ? "Settings saved — they apply the next time you start the server." : "Server settings saved.", false);
+            }
+        };
+        tips.SetToolTip(settingsButton, "Outgoing proxy and login, signing in to sites, saved logins, and proxy mode (HTTP_PROXY / HTTPS_PROXY).");
 
         var clear = SmallButton("Clear log", border);
         clear.Click += (_, _) => _log!.Items.Clear();
 
-        bar.Controls.AddRange(new Control[] { title, _startStop, _state, portLabel, _port, keyLabel, _apiKey, _allowPrivate, _allowRemote, copyUrl, copyInstr, clear });
+        bar.Controls.AddRange(new Control[] { title, _startStop, _state, portLabel, _port, keyLabel, _apiKey, _allowPrivate, _allowRemote, settingsButton, copyUrl, copyInstr, clear });
         _settingsControls.AddRange(new Control[] { _port, _apiKey, _allowPrivate, _allowRemote });
 
         _log = new ListView
@@ -148,13 +168,18 @@ internal sealed class ServerPanel : UserControl
 
         _busy = true;
         _startStop.Enabled = false;
-        var settings = new ProxySettings
+        if (Options.ProxyMode && Options.ProxyPort == Port)
         {
-            Urls = $"http://{(AllowRemote ? "0.0.0.0" : "127.0.0.1")}:{Port}",
-            ApiKey = ApiKey.Length > 0 ? ApiKey : null,
-            AllowPrivate = AllowPrivate,
-            OptionsProvider = OptionsProvider == null ? null : () => (FakeOptionsFromUi() ?? new Fakeify.Core.FakeOptions()),
-        };
+            StatusMessage?.Invoke("The proxy port must be different from the API port — change one in Settings.", true);
+            _busy = false;
+            _startStop.Enabled = true;
+            return;
+        }
+        var settings = Options.ToProxySettings(
+            $"http://{(AllowRemote ? "0.0.0.0" : "127.0.0.1")}:{Port}",
+            ApiKey.Length > 0 ? ApiKey : null,
+            AllowPrivate,
+            OptionsProvider == null ? null : () => (FakeOptionsFromUi() ?? new Fakeify.Core.FakeOptions()));
         ProxyHost? host = null;
         try
         {
@@ -162,13 +187,21 @@ internal sealed class ServerPanel : UserControl
             host.RequestCompleted += OnRequest;
             await host.StartAsync();
             _host = host;
-            StatusMessage?.Invoke($"Server running — agents can use {host.BaseUrl}/proxy/<any URL>", false);
+            if (host.CertificateAuthority is { } ca)
+            {
+                try { _pemPath = ca.ExportPemFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fakeify", "fakeify-ca.pem")); }
+                catch { _pemPath = null; }
+            }
+            StatusMessage?.Invoke($"Server running — agents can use {host.BaseUrl}/proxy/<any URL>" +
+                (host.ProxyUrl != null ? $" or set HTTP(S)_PROXY to {host.ProxyUrl}" : ""), false);
         }
         catch (Exception ex)
         {
             if (host != null) await host.DisposeAsync();
             bool inUse = ex is IOException || ex.InnerException is SocketException || ex.Message.Contains("address already in use", StringComparison.OrdinalIgnoreCase);
-            StatusMessage?.Invoke(inUse ? $"Port {Port} is already in use — pick another port." : "Couldn't start the server: " + ex.Message, true);
+            string why = ex is IOException io && io.Message.StartsWith("Proxy port") ? io.Message + " Pick another proxy port in Settings."
+                : inUse ? $"Port {Port} is already in use — pick another port." : "Couldn't start the server: " + ex.Message;
+            StatusMessage?.Invoke(why, true);
         }
         finally
         {
@@ -257,7 +290,7 @@ internal sealed class ServerPanel : UserControl
         _startStop.Text = running ? "Stop server" : "Start server";
         _startStop.BackColor = running ? Color.FromArgb(220, 38, 38) : Color.FromArgb(124, 58, 237);
         _startStop.FlatAppearance.BorderColor = _startStop.BackColor;
-        _state.Text = running ? $"● Running at {_host!.BaseUrl}" : "● Stopped";
+        _state.Text = running ? $"● Running at {_host!.BaseUrl}" + (_host.ProxyUrl != null ? $" · proxy {_host.ProxyUrl}" : "") : "● Stopped";
         _state.ForeColor = running ? Color.FromArgb(22, 163, 74) : Color.FromArgb(100, 98, 115);
         foreach (var c in _settingsControls) c.Enabled = !running;
         RunningChanged?.Invoke(running);

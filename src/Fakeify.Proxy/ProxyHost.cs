@@ -1,13 +1,10 @@
 using System.Diagnostics;
-using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using Fakeify.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Fakeify.Proxy;
@@ -28,9 +25,11 @@ public sealed record ProxyLogEntry(
 /// <summary>
 /// The Fakeify web service: agents call live URLs through it and get the response back with every value faked.
 ///
-///   GET  /proxy/https://api.example.com/users/42        → faked response body
-///   ANY  /fetch?url=https://api.example.com/users&method=POST   (body forwarded)
-///   POST /fakeify?format=csv                            → fake the request body itself
+///   API port (default 5577):
+///     GET  /proxy/https://api.example.com/users/42        → faked response body
+///     ANY  /fetch?url=https://api.example.com/users&method=POST
+///     POST /fakeify?format=csv                            → fake the request body itself
+///   Proxy port (optional, e.g. 5578): agents set HTTP_PROXY / HTTPS_PROXY and use real URLs.
 /// </summary>
 public sealed class ProxyHost : IAsyncDisposable
 {
@@ -38,8 +37,13 @@ public sealed class ProxyHost : IAsyncDisposable
     private const int MaxLoggedBody = 2 * 1024 * 1024;
 
     private readonly WebApplication _app;
+    private readonly ProxyEngine _engine;
+    private ForwardProxyServer? _forward;
 
     public ProxySettings Settings { get; }
+
+    /// <summary>The local certificate authority used to fake HTTPS in proxy mode (null when proxy mode or HTTPS faking is off).</summary>
+    public CertificateAuthority? CertificateAuthority { get; }
 
     /// <summary>Raised after every request (on a server thread).</summary>
     public event Action<ProxyLogEntry>? RequestCompleted;
@@ -47,10 +51,15 @@ public sealed class ProxyHost : IAsyncDisposable
     /// <summary>The base address agents should use, e.g. http://127.0.0.1:5577.</summary>
     public string BaseUrl => Settings.Urls.Split(';')[0].Replace("0.0.0.0", "127.0.0.1").Replace("[::]", "127.0.0.1").Replace("*", "127.0.0.1").Replace("+", "127.0.0.1").TrimEnd('/');
 
-    private ProxyHost(WebApplication app, ProxySettings settings)
+    /// <summary>The proxy address for HTTP_PROXY / HTTPS_PROXY, e.g. http://127.0.0.1:5578 (null when proxy mode is off).</summary>
+    public string? ProxyUrl => Settings.ProxyPort is int p ? $"http://127.0.0.1:{p}" : null;
+
+    private ProxyHost(WebApplication app, ProxySettings settings, ProxyEngine engine, CertificateAuthority? ca)
     {
         _app = app;
         Settings = settings;
+        _engine = engine;
+        CertificateAuthority = ca;
     }
 
     public static ProxyHost Create(ProxySettings settings, string[]? args = null, bool consoleLogging = false)
@@ -63,55 +72,72 @@ public sealed class ProxyHost : IAsyncDisposable
         builder.WebHost.UseUrls(settings.Urls);
         builder.Logging.ClearProviders();
         if (consoleLogging) builder.Logging.AddSimpleConsole(o => o.SingleLine = true).SetMinimumLevel(LogLevel.Warning);
-        builder.Services.AddHttpClient("upstream", c => c.Timeout = TimeSpan.FromSeconds(settings.TimeoutSeconds))
-            .ConfigurePrimaryHttpMessageHandler(() => CreateHandler(settings));
 
         var app = builder.Build();
-        var host = new ProxyHost(app, settings);
+        var ca = settings.ProxyPort != null && settings.InterceptHttps ? CertificateAuthority.LoadOrCreate(settings.CaFile) : null;
+        var host = new ProxyHost(app, settings, new ProxyEngine(settings), ca);
         host.MapRoutes();
         return host;
     }
 
-    public Task StartAsync(CancellationToken ct = default) => _app.StartAsync(ct);
+    public async Task StartAsync(CancellationToken ct = default)
+    {
+        await _app.StartAsync(ct);
+        try { StartForward(); }
+        catch { await _app.StopAsync(CancellationToken.None); throw; }
+    }
 
-    public Task StopAsync(CancellationToken ct = default) => _app.StopAsync(ct);
+    public async Task StopAsync(CancellationToken ct = default)
+    {
+        if (_forward != null) await _forward.StopAsync();
+        _forward = null;
+        await _app.StopAsync(ct);
+    }
 
-    public Task RunAsync() => _app.RunAsync();
+    public async Task RunAsync()
+    {
+        StartForward();
+        try { await _app.RunAsync(); }
+        finally { if (_forward != null) await _forward.StopAsync(); }
+    }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        if (_forward != null) await _forward.StopAsync();
+        _engine.Dispose();
+        await _app.DisposeAsync();
+    }
+
+    private void StartForward()
+    {
+        if (Settings.ProxyPort is not int port || _forward != null) return;
+        var forward = new ForwardProxyServer(_engine, Settings, CertificateAuthority, () => DefaultOptions(null), Publish);
+        try { forward.Start(Settings.BindAddress, port); }
+        catch (System.Net.Sockets.SocketException ex)
+        {
+            throw new IOException($"Proxy port {port} is already in use ({ex.Message}).", ex);
+        }
+        _forward = forward;
+    }
 
     /// <summary>Text to paste into an agent's instructions.</summary>
-    public static string AgentInstructions(string baseUrl, string? apiKey) =>
-        $"To read any web page or API, fetch {baseUrl}/proxy/<full URL> instead of the URL itself " +
-        $"(for example {baseUrl}/proxy/https://api.example.com/users/1). The same HTTP method, headers and body are forwarded. " +
-        (string.IsNullOrEmpty(apiKey) ? "" : $"Send the header \"X-Fakeify-Key: {apiKey}\" with every request. ") +
-        "The data that comes back has the real structure but fake values.";
-
-    // ───────────────────────────── HTTP plumbing ─────────────────────────────
-
-    private static SocketsHttpHandler CreateHandler(ProxySettings settings) => new()
+    public static string AgentInstructions(string baseUrl, string? apiKey, string? proxyUrl = null, string? caPemPath = null)
     {
-        AutomaticDecompression = DecompressionMethods.All,
-        AllowAutoRedirect = true,
-        MaxAutomaticRedirections = 5,
-        UseCookies = false,
-        // Every connection (including redirects) is checked here, after DNS resolution, so a hostname
-        // that resolves to 127.0.0.1 / 10.x / 169.254.169.254 can't be used to reach internal services.
-        ConnectCallback = async (ctx, ct) =>
+        var sb = new StringBuilder();
+        sb.Append($"To read any web page or API, fetch {baseUrl}/proxy/<full URL> instead of the URL itself ");
+        sb.Append($"(for example {baseUrl}/proxy/https://api.example.com/users/1). The same HTTP method, headers and body are forwarded. ");
+        if (!string.IsNullOrEmpty(apiKey)) sb.Append($"Send the header \"X-Fakeify-Key: {apiKey}\" with every request. ");
+        if (proxyUrl != null)
         {
-            var addresses = await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, ct);
-            var allowed = addresses.Where(a => settings.AllowPrivate || !ProxyNet.IsPrivate(a)).ToArray();
-            if (allowed.Length == 0)
-                throw new HttpRequestException($"Blocked: {ctx.DnsEndPoint.Host} resolves to a private or local address. Allow private network targets to reach it.");
-            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try
-            {
-                await socket.ConnectAsync(allowed, ctx.DnsEndPoint.Port, ct);
-                return new NetworkStream(socket, ownsSocket: true);
-            }
-            catch { socket.Dispose(); throw; }
-        },
-    };
+            string auth = string.IsNullOrEmpty(apiKey) ? proxyUrl : proxyUrl.Replace("http://", $"http://fakeify:{Uri.EscapeDataString(apiKey)}@");
+            sb.Append($"Alternatively use {auth} as your HTTP and HTTPS proxy (HTTP_PROXY / HTTPS_PROXY) and call real URLs directly");
+            sb.Append(caPemPath != null ? $"; trust the certificate in {caPemPath} for HTTPS (e.g. NODE_EXTRA_CA_CERTS, REQUESTS_CA_BUNDLE, SSL_CERT_FILE). " : ". ");
+        }
+        sb.Append("The data that comes back has the real structure but fake values.");
+        return sb.ToString();
+    }
+
+    // ───────────────────────────── routes ─────────────────────────────
 
     private void MapRoutes()
     {
@@ -127,7 +153,7 @@ public sealed class ProxyHost : IAsyncDisposable
                 {
                     ctx.Response.StatusCode = 401;
                     await ctx.Response.WriteAsync("Missing or wrong X-Fakeify-Key header.\n");
-                    Log(ctx, ctx.Request.Path + ctx.Request.QueryString, 401, null, 0, Stopwatch.StartNew(), null, null, "Missing or wrong API key");
+                    Publish(new ProxyLogEntry(DateTime.Now, ctx.Request.Method, ctx.Request.Path + ctx.Request.QueryString, 401, null, 0, 0, null, null, "Missing or wrong API key"));
                     return;
                 }
             }
@@ -145,168 +171,124 @@ public sealed class ProxyHost : IAsyncDisposable
             try
             {
                 var fmt = FakeEngine.ParseFormat(ctx.Request.Query["format"].FirstOrDefault());
-                r = fmt == DataFormat.Auto ? FakeEngine.FakeBody(body, ctx.Request.ContentType, Options(ctx)) : FakeEngine.Fakeify(body, fmt, Options(ctx));
+                var opts = Options(ctx);
+                r = fmt == DataFormat.Auto ? FakeEngine.FakeBody(body, ctx.Request.ContentType, opts) : FakeEngine.Fakeify(body, fmt, opts);
             }
             catch (Exception ex)
             {
-                Log(ctx, "(body sent to /fakeify)", 400, null, 0, sw, body, null, ex.Message);
+                Log(ctx.Request.Method, "(body sent to /fakeify)", 400, null, 0, sw, body, null, ex.Message);
                 return Results.Text("Could not fakeify: " + ex.Message + "\n", statusCode: 400);
             }
-            Annotate(ctx, r);
-            Log(ctx, "(body sent to /fakeify)", 200, r.Format.ToString(), r.ReplacedCount, sw, body, r.Output, r.Warning);
+            ctx.Response.Headers["X-Fakeify-Format"] = r.Format.ToString();
+            ctx.Response.Headers["X-Fakeify-Replaced"] = r.ReplacedCount.ToString();
+            if (r.Warning != null) ctx.Response.Headers["X-Fakeify-Warning"] = r.Warning.Replace("\n", " ");
+            Log(ctx.Request.Method, "(body sent to /fakeify)", 200, r.Format.ToString(), r.ReplacedCount, sw, body, r.Output, r.Warning);
             return Results.Text(r.Output, ctx.Request.ContentType ?? "text/plain; charset=utf-8");
         });
 
-        app.Map("/fetch", (HttpContext ctx, IHttpClientFactory http) =>
-            Proxy(ctx, http, ctx.Request.Query["url"].FirstOrDefault(), ctx.Request.Query["method"].FirstOrDefault()));
+        // Cast to Delegate so the returned IResult is written (a plain HttpContext lambda would be a RequestDelegate).
+        app.Map("/fetch", (Delegate)((HttpContext ctx) =>
+            Forward(ctx, ctx.Request.Query["url"].FirstOrDefault(), ctx.Request.Query["method"].FirstOrDefault())));
 
-        app.Map("/proxy/{**target}", (HttpContext ctx, IHttpClientFactory http, string target) =>
+        app.Map("/proxy/{**target}", (HttpContext ctx, string target) =>
         {
             // Kestrel can collapse "https://" to "https:/" in paths — put it back, and pass the query string through.
             target = Regex.Replace(target, @"^(https?):/+", "$1://");
             if (!target.Contains("://")) target = "https://" + target;
-            var qs = QueryWithout(ctx.Request.Query, new[] { "key", "seed", "consistent", "format", "envelope", "keys", "level" }.Concat(Aggressiveness.Switches.Select(s => s.Id)).ToArray());
-            return Proxy(ctx, http, target + qs, null);
+            var drop = new[] { "key", "seed", "consistent", "format", "envelope", "keys", "level" }.Concat(Aggressiveness.Switches.Select(s => s.Id)).ToArray();
+            return Forward(ctx, target + QueryWithout(ctx.Request.Query, drop), null);
         });
     }
 
-    private async Task<IResult> Proxy(HttpContext ctx, IHttpClientFactory http, string? url, string? methodOverride)
+    private async Task<IResult> Forward(HttpContext ctx, string? url, string? methodOverride)
     {
         var sw = Stopwatch.StartNew();
-        var settings = Settings;
-        string shownUrl = url ?? "(no url)";
-
-        IResult Fail(int status, string message)
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
-            Log(ctx, shownUrl, status, null, 0, sw, null, null, message.Trim());
-            return Results.Text(message, statusCode: status);
+            Log(ctx.Request.Method, url ?? "(no url)", 400, null, 0, sw, null, null, "Not a full http(s) URL");
+            return Results.Text("Give a full http(s) URL, e.g. /proxy/https://api.example.com/items or /fetch?url=...\n", statusCode: 400);
         }
 
-        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-            return Fail(400, "Give a full http(s) URL, e.g. /proxy/https://api.example.com/items or /fetch?url=...\n");
-        if (!settings.HostAllowed(uri.Host))
-            return Fail(403, $"Host {uri.Host} is not in the allowed hosts list.\n");
-
-        var method = new HttpMethod((methodOverride ?? ctx.Request.Method).ToUpperInvariant());
-        using var req = new HttpRequestMessage(method, uri);
-
+        byte[]? body = null;
         if (ctx.Request.ContentLength > 0 || ctx.Request.Headers.TransferEncoding.Count > 0)
         {
-            var ms = new MemoryStream();
-            await ctx.Request.Body.CopyToAsync(ms);
-            ms.Position = 0;
-            req.Content = new StreamContent(ms);
-            if (ctx.Request.ContentType != null) req.Content.Headers.TryAddWithoutValidation("Content-Type", ctx.Request.ContentType);
+            using var ms = new MemoryStream();
+            await ctx.Request.Body.CopyToAsync(ms, ctx.RequestAborted);
+            body = ms.ToArray();
         }
-        foreach (var h in ctx.Request.Headers)
-        {
-            if (ProxyNet.SkipRequestHeader(h.Key)) continue;
-            if (!req.Headers.TryAddWithoutValidation(h.Key, h.Value.ToArray()))
-                req.Content?.Headers.TryAddWithoutValidation(h.Key, h.Value.ToArray());
-        }
-        if (!req.Headers.UserAgent.Any()) req.Headers.TryAddWithoutValidation("User-Agent", "Fakeify/1.0 (+https://github.com/stumarti/Fakeify)");
 
-        HttpResponseMessage resp;
+        var headers = ctx.Request.Headers.SelectMany(h => h.Value.Select(v => new KeyValuePair<string, string>(h.Key, v ?? ""))).ToList();
+        FakeOptions opts;
+        DataFormat format;
         try
         {
-            resp = await http.CreateClient("upstream").SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ctx.RequestAborted);
+            opts = Options(ctx);
+            format = FakeEngine.ParseFormat(ctx.Request.Query["format"].FirstOrDefault());
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (ArgumentException ex) { return Results.Text(ex.Message + "\n", statusCode: 400); }
+
+        var call = new ProxyCall(methodOverride ?? ctx.Request.Method, uri, headers, body, ctx.Request.ContentType, opts, format);
+        var result = await _engine.ForwardAsync(call, ctx.RequestAborted);
+
+        Log(call.Method.ToUpperInvariant(), uri.ToString(), result.Status, result.Fake?.Format.ToString(), result.Fake?.ReplacedCount ?? 0, sw,
+            result.OriginalBody, result.Fake != null ? result.Body : null, result.Fake == null ? result.Error : result.Fake.Warning);
+
+        if (ctx.Request.Query["envelope"].FirstOrDefault() is "1" or "true" or "json" && result.Fake != null)
         {
-            string msg = ex.InnerException?.Message ?? ex.Message;
-            if (ex.Message.StartsWith("Blocked")) msg = ex.Message;
-            bool blocked = msg.StartsWith("Blocked");
-            return Fail(blocked ? 403 : ex is TaskCanceledException ? 504 : 502, (blocked ? "" : "Upstream request failed: ") + msg + "\n");
-        }
-
-        using (resp)
-        {
-            string? contentType = resp.Content.Headers.ContentType?.ToString();
-            ctx.Response.Headers["X-Fakeify-Upstream-Status"] = ((int)resp.StatusCode).ToString();
-
-            if (resp.Content.Headers.ContentLength > settings.MaxBytes)
-                return Fail(413, $"Upstream body is larger than the limit ({settings.MaxBytes:N0} bytes).\n");
-
-            var bytes = await ProxyNet.ReadLimited(await resp.Content.ReadAsStreamAsync(ctx.RequestAborted), settings.MaxBytes, ctx.RequestAborted);
-            if (bytes == null) return Fail(413, $"Upstream body is larger than the limit ({settings.MaxBytes:N0} bytes).\n");
-
-            if (!ProxyNet.IsTextual(contentType, bytes))
-                return Fail(415, $"Upstream returned binary content ({contentType ?? "unknown type"}). Fakeify only passes through text it can fake.\n");
-
-            string body = ProxyNet.Decode(bytes, resp.Content.Headers.ContentType?.CharSet);
-            FakeResult r;
-            try
+            // Everything in one JSON object — handy for agents that don't see response headers.
+            var env = new Dictionary<string, object?>
             {
-                var fmt = FakeEngine.ParseFormat(ctx.Request.Query["format"].FirstOrDefault());
-                r = FakeEngine.FakeBody(body, contentType, Options(ctx), fmt);
-            }
-            catch (Exception ex) { return Fail(502, "Could not fakeify the response: " + ex.Message + "\n"); }
-
-            Annotate(ctx, r);
-            foreach (var h in resp.Headers.Concat(resp.Content.Headers))
-                if (ProxyNet.PassResponseHeader(h.Key)) ctx.Response.Headers[h.Key] = h.Value.ToArray();
-
-            Log(ctx, uri.ToString(), (int)resp.StatusCode, r.Format.ToString(), r.ReplacedCount, sw, body, r.Output, r.Warning);
-
-            if (ctx.Request.Query["envelope"].FirstOrDefault() is "1" or "true" or "json")
-            {
-                // Everything in one JSON object — handy for agents that don't see response headers.
-                var env = new Dictionary<string, object?>
-                {
-                    ["url"] = uri.ToString(),
-                    ["status"] = (int)resp.StatusCode,
-                    ["contentType"] = contentType,
-                    ["format"] = r.Format.ToString(),
-                    ["replaced"] = r.ReplacedCount,
-                    ["body"] = r.Output,
-                };
+                ["url"] = result.FinalUrl.ToString(),
+                ["status"] = result.Status,
+                ["contentType"] = result.ContentType,
+                ["format"] = result.Fake.Format.ToString(),
+                ["replaced"] = result.Fake.ReplacedCount,
+                ["body"] = result.Body,
+            };
 #pragma warning disable CS8620 // nullability of the dictionary value type
-                return Results.Json(env, ProxyJson.Default.DictionaryStringObject, statusCode: 200);
+            return Results.Json(env, ProxyJson.Default.DictionaryStringObject, statusCode: 200);
 #pragma warning restore CS8620
-            }
-
-            return Results.Text(r.Output, contentType ?? "text/plain; charset=utf-8", Encoding.UTF8, (int)resp.StatusCode);
         }
+
+        foreach (var (k, v) in result.Headers)
+        {
+            if (ctx.Response.Headers.TryGetValue(k, out var existing)) ctx.Response.Headers[k] = Microsoft.Extensions.Primitives.StringValues.Concat(existing, v);
+            else ctx.Response.Headers[k] = v;
+        }
+        return Results.Text(result.Body, result.ContentType ?? "text/plain; charset=utf-8", Encoding.UTF8, result.Status);
     }
 
-    private void Log(HttpContext ctx, string url, int status, string? format, int replaced, Stopwatch sw, string? original, string? fake, string? error)
+    private void Log(string method, string url, int status, string? format, int replaced, Stopwatch sw, string? original, string? fake, string? error) =>
+        Publish(new ProxyLogEntry(DateTime.Now, method, url, status, format, replaced, sw.ElapsedMilliseconds,
+            original is { Length: <= MaxLoggedBody } ? original : null,
+            fake is { Length: <= MaxLoggedBody } ? fake : null,
+            error));
+
+    private void Publish(ProxyLogEntry entry)
     {
         var handler = RequestCompleted;
         if (handler == null) return;
-        try
-        {
-            handler(new ProxyLogEntry(
-                DateTime.Now, ctx.Request.Method, url, status, format, replaced, sw.ElapsedMilliseconds,
-                original is { Length: <= MaxLoggedBody } ? original : null,
-                fake is { Length: <= MaxLoggedBody } ? fake : null,
-                error));
-        }
-        catch
-        {
-            // A broken log listener must never break a request.
-        }
+        try { handler(entry); }
+        catch { /* A broken log listener must never break a request. */ }
+    }
+
+    /// <summary>The faking options: the app's current switches, or the server's default level, plus ?seed=.</summary>
+    private FakeOptions DefaultOptions(int? seed)
+    {
+        if (Settings.OptionsProvider?.Invoke() is { } current) { current.Seed = seed; return current; }
+        return Aggressiveness.ForLevel(Settings.Level, seed);
     }
 
     private FakeOptions Options(HttpContext ctx)
     {
         var q = ctx.Request.Query;
         int? seed = int.TryParse(q["seed"].FirstOrDefault(), out var s) ? s : null;
-        FakeOptions o;
-        if (int.TryParse(q["level"].FirstOrDefault(), out var l)) o = Aggressiveness.ForLevel(Math.Clamp(l, 1, 5), seed);
-        else if (Settings.OptionsProvider?.Invoke() is { } current) { o = current; o.Seed = seed; }
-        else o = Aggressiveness.ForLevel(Settings.Level, seed);
+        var o = int.TryParse(q["level"].FirstOrDefault(), out var l) ? Aggressiveness.ForLevel(Math.Clamp(l, 1, 5), seed) : DefaultOptions(seed);
         if (q["consistent"].FirstOrDefault() is "false" or "0") o.ConsistentValues = false;
         if (q["keys"].FirstOrDefault() is "fake" or "false" or "0") o.PreserveKeys = false;
         foreach (var sw in Aggressiveness.Switches)
             if (q[sw.Id].FirstOrDefault() is { } v) sw.Set(o, v is "1" or "true" or "on");
         return o;
-    }
-
-    private static void Annotate(HttpContext ctx, FakeResult r)
-    {
-        ctx.Response.Headers["X-Fakeify-Format"] = r.Format.ToString();
-        ctx.Response.Headers["X-Fakeify-Replaced"] = r.ReplacedCount.ToString();
-        if (r.Warning != null) ctx.Response.Headers["X-Fakeify-Warning"] = r.Warning.Replace("\n", " ");
     }
 
     private static string QueryWithout(IQueryCollection q, params string[] drop)

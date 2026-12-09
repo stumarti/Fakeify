@@ -173,6 +173,61 @@ right, with the changes highlighted — this is the easiest way to check what yo
 
 Settings can't be changed while the server is running — stop it first. Closing Fakeify stops the server.
 
+### Proxy mode — agents use Fakeify as their proxy
+
+Instead of rewriting URLs, agents can point their HTTP client at Fakeify as a normal proxy and call real URLs.
+
+1. **Agent server → Settings… → Proxy mode**: tick **Let agents use Fakeify as their proxy** (port 5578 by default)
+   and **Fake HTTPS too**.
+2. Start the server. The status shows *· proxy http://127.0.0.1:5578*.
+3. Give the agent `HTTP_PROXY=http://127.0.0.1:5578` and `HTTPS_PROXY=http://127.0.0.1:5578`
+   (with an API key: `http://fakeify:<key>@127.0.0.1:5578`).
+4. For HTTPS the agent must trust the **Fakeify certificate**:
+   - Windows programs: **Settings… → Proxy mode → Trust on this PC** (Windows asks you to confirm).
+   - Node: `NODE_EXTRA_CA_CERTS=%APPDATA%\Fakeify\fakeify-ca.pem` · Python requests: `REQUESTS_CA_BUNDLE=…` ·
+     curl: `--cacert …` · others: `SSL_CERT_FILE=…`. The app writes the file to `%APPDATA%\Fakeify\fakeify-ca.pem`
+     when the server starts, or use **Export certificate…**. **Copy agent instructions** includes all of this.
+
+![Proxy mode settings](screenshot-settings-proxy.png)
+
+How HTTPS works: when an agent asks the proxy for `https://api.example.com`, Fakeify presents a certificate for
+`api.example.com` signed by its own local certificate authority, reads the request, sends it to the real site over a
+normal, fully verified HTTPS connection, fakes the response and sends that back. HTTPS is **never tunnelled through
+unfaked**: if *Fake HTTPS too* is off, HTTPS requests are refused. An agent that doesn't trust the certificate gets a
+TLS error, not data. The certificate authority is created on first use and kept in your Windows certificate store
+(*Current User → Personal*); its private key never leaves this PC. **Stop trusting** removes the trust again.
+
+WebSockets and other connection upgrades can't be faked and are refused.
+
+### Going out through your company proxy
+
+**Settings… → Connection** decides how Fakeify reaches the live sites:
+
+- **Through my system proxy** (default) — the Windows proxy settings, including auto-config (PAC) scripts, and the
+  `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` environment variables.
+- **Directly** — no proxy.
+- **Through this proxy** — e.g. `http://proxy.company.com:8080`.
+
+The proxy login is **as me** (your current Windows login, via Kerberos/NTLM — no password needed) by default, or a
+user name and password (stored encrypted with your Windows account), or none. Requests to the proxy itself are allowed
+even though company proxies usually sit on private addresses; the *real* target is still checked.
+
+![Connection settings](screenshot-settings-connection.png)
+
+### Credentials
+
+**Settings… → Sign-in** has three ways to get agents signed in, which can be combined:
+
+| | What it does | Safety |
+|---|---|---|
+| **Sign in to intranet sites as me** | Answers Kerberos/NTLM challenges with your current Windows login — for SharePoint, intranet APIs and the like. | Only offered to intranet names (no dots, `.local`, `.corp`, `.internal`…), private addresses, or the sites you list. Never to an arbitrary site that asks, so a page can't harvest your login. |
+| **The agent's own credentials** | The agent's `Authorization` header always goes to the site it asked for. Tick **Pass cookies through** to forward its `Cookie` header and return `Set-Cookie`. | Dropped when a redirect leads to another site. |
+| **Saved logins** | Per site: a bearer token, a user name and password, a custom header (e.g. `X-Api-Key`), or *Windows login*. Added when the agent doesn't send its own. | Stored encrypted with your Windows account (DPAPI); matched by host, `*.domain` or URL prefix; never sent after a redirect to another site; never shown in the request log. |
+
+![Sign-in settings](screenshot-settings-signin.png)
+
+Reaching intranet sites usually also needs **Allow localhost / private sites**, because they're on private addresses.
+
 ### What the server will and won't pass on
 
 - Text responses (JSON, XML, HTML, CSV, YAML, plain text…) are faked and returned with the upstream status code.
@@ -245,6 +300,15 @@ docker run -p 5577:5577 -e FAKEIFY_API_KEY=s3cret fakeify-server
 | Max body size (bytes) | `--max-bytes` | `FAKEIFY_MAX_BYTES` | 10485760 |
 | Upstream timeout (s) | `--timeout` | `FAKEIFY_TIMEOUT` | 30 |
 | Default aggressiveness | `--level` | `FAKEIFY_LEVEL` | 3 |
+| Proxy mode port | `--proxy-port` | `FAKEIFY_PROXY_PORT` | off |
+| Fake HTTPS in proxy mode | `--intercept-https` | `FAKEIFY_INTERCEPT_HTTPS` | `true` |
+| Certificate authority file | `--ca-file` | `FAKEIFY_CA_FILE` | Windows store / `~/.fakeify/fakeify-ca.pfx` (PEM written next to it) |
+| Upstream proxy | `--upstream-proxy` | `FAKEIFY_UPSTREAM_PROXY` | `system` (or `none`, or `http://proxy:port`) |
+| Upstream proxy login | `--upstream-proxy-user` / `--upstream-proxy-password` | `FAKEIFY_UPSTREAM_PROXY_USER` / `_PASSWORD` | current Windows login |
+| Windows login for sites | `--windows-login` | `FAKEIFY_WINDOWS_LOGIN` | `false` |
+| …only for these hosts | `--windows-login-hosts` | `FAKEIFY_WINDOWS_LOGIN_HOSTS` | intranet names / private addresses |
+| Pass cookies | `--pass-cookies` | `FAKEIFY_PASS_COOKIES` | `false` |
+| Saved logins file | `--credentials` | `FAKEIFY_CREDENTIALS` | none — JSON: `[{"site": "api.example.com", "kind": "Bearer", "secret": "env:EXAMPLE_TOKEN"}]` (`kind`: `Bearer`, `Basic` + `name`, `Header` + `name`, `WindowsLogin`; `env:NAME` reads a variable) |
 
 Each request is printed to the console. Open `http://127.0.0.1:5577/` in a browser for a short help page.
 
@@ -335,6 +399,10 @@ Fakeify looks at both the **value** and its **key** (property, column, element o
 | Agent gets `403 Blocked: … private or local address` | The target is on your own PC or network. Tick **Allow localhost / private sites** if that's intended. |
 | Agent gets `401` | The server has an API key; the agent must send `X-Fakeify-Key`. **Copy agent instructions** includes it. |
 | Agent gets `415` | The site returned an image, PDF or other binary file, which Fakeify refuses to pass through. |
+| Agent gets `407` from the proxy port | The server has an API key: use `http://fakeify:<key>@127.0.0.1:5578` as the proxy. |
+| Agent says *certificate verify failed* / *self-signed certificate in chain* | It doesn't trust the Fakeify certificate yet — see [Proxy mode](#proxy-mode--agents-use-fakeify-as-their-proxy). |
+| `502 … (407)` in the log | Your company proxy refused the login. Check **Settings… → Connection → Log in to the proxy**. |
+| Intranet site still asks for a login | Tick **Sign in to intranet sites as me**, list the site if its name has dots, and allow private sites. |
 | VS Code: "bundled fakeify binary is missing" | You installed the `.vsix` for a different platform. Install the one matching your computer. |
 | macOS: "cannot be opened because the developer cannot be verified" | Right-click the file → **Open**, or run `xattr -d com.apple.quarantine fakeify-cli-osx-arm64`. |
 

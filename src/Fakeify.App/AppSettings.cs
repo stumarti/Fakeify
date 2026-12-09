@@ -34,6 +34,7 @@ internal sealed class AppSettings
     public string ServerApiKey { get; set; } = "";
     public bool ServerAllowPrivate { get; set; }
     public bool ServerAllowRemote { get; set; }
+    public ServerOptions Server { get; set; } = new();
 
     private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fakeify", "settings.json");
 

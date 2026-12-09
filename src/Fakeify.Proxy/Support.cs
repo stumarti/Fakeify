@@ -20,6 +20,47 @@ public sealed class ProxySettings
     public long MaxBytes { get; init; } = 10 * 1024 * 1024;
     public int TimeoutSeconds { get; init; } = 30;
 
+    // ── Outgoing connections ──────────────────────────────────
+
+    /// <summary>"system" (Windows proxy settings / HTTP(S)_PROXY, default), "none", or a proxy URL like http://proxy.corp:8080.</summary>
+    public string UpstreamProxy { get; init; } = "system";
+
+    /// <summary>Proxy login. Leave empty to use the current Windows login (see <see cref="UpstreamProxyWindowsLogin"/>). "DOMAIN\user" works.</summary>
+    public string? UpstreamProxyUser { get; init; }
+    public string? UpstreamProxyPassword { get; init; }
+
+    /// <summary>Log in to the upstream proxy as the current Windows user when no user name is given (default on).</summary>
+    public bool UpstreamProxyWindowsLogin { get; init; } = true;
+
+    // ── Signing in to sites ───────────────────────────────────
+
+    /// <summary>Sign in as the current Windows user (Kerberos / NTLM) when an intranet site — or one in <see cref="WindowsLoginHosts"/> — asks.</summary>
+    public bool WindowsLogin { get; init; }
+
+    /// <summary>Hosts that may receive the Windows login ("intranet", "*.corp.example.com"). Empty = intranet names and private addresses only.</summary>
+    public string[] WindowsLoginHosts { get; init; } = Array.Empty<string>();
+
+    /// <summary>Forward the agent's Cookie header and pass Set-Cookie back to it (same site only).</summary>
+    public bool PassCookies { get; init; }
+
+    /// <summary>Saved per-site logins, added when the agent didn't send its own.</summary>
+    public IReadOnlyList<SiteCredential> Credentials { get; init; } = Array.Empty<SiteCredential>();
+
+    // ── Proxy mode (agents set HTTP_PROXY / HTTPS_PROXY to Fakeify) ──
+
+    /// <summary>Port for proxy mode, e.g. 5578. Null = off.</summary>
+    public int? ProxyPort { get; init; }
+
+    /// <summary>Fake HTTPS too, using a local Fakeify certificate the agent must trust. Off: HTTPS requests are refused (never tunnelled unfaked).</summary>
+    public bool InterceptHttps { get; init; } = true;
+
+    /// <summary>Where the local certificate authority is kept. Null = the Windows certificate store (Windows) or ~/.fakeify/fakeify-ca.pfx.</summary>
+    public string? CaFile { get; init; }
+
+    /// <summary>Address the proxy port listens on — the same as the API (127.0.0.1 unless other computers are allowed).</summary>
+    public System.Net.IPAddress BindAddress =>
+        Urls.Contains("0.0.0.0") || Urls.Contains("://*") || Urls.Contains("://+") || Urls.Contains("[::]") ? System.Net.IPAddress.Any : System.Net.IPAddress.Loopback;
+
     /// <summary>When set (the Windows app), supplies the current switches for requests that don't pass ?level=.</summary>
     public Func<Fakeify.Core.FakeOptions>? OptionsProvider { get; init; }
 
@@ -51,6 +92,17 @@ public sealed class ProxySettings
             MaxBytes = long.TryParse(Get("MAX_BYTES"), out var mb) ? mb : 10 * 1024 * 1024,
             TimeoutSeconds = int.TryParse(Get("TIMEOUT"), out var t) ? t : 30,
             Level = int.TryParse(Get("LEVEL"), out var lv) ? Math.Clamp(lv, 1, 5) : Fakeify.Core.Aggressiveness.Default,
+            UpstreamProxy = Get("UPSTREAM_PROXY") ?? "system",
+            UpstreamProxyUser = Get("UPSTREAM_PROXY_USER"),
+            UpstreamProxyPassword = Get("UPSTREAM_PROXY_PASSWORD"),
+            UpstreamProxyWindowsLogin = Get("UPSTREAM_PROXY_WINDOWS_LOGIN") is not ("0" or "false" or "False" or "no"),
+            WindowsLogin = Get("WINDOWS_LOGIN") is "1" or "true" or "True" or "yes",
+            WindowsLoginHosts = (Get("WINDOWS_LOGIN_HOSTS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            PassCookies = Get("PASS_COOKIES") is "1" or "true" or "True" or "yes",
+            Credentials = Get("CREDENTIALS") is { Length: > 0 } credFile ? SiteCredential.LoadFile(credFile) : Array.Empty<SiteCredential>(),
+            ProxyPort = int.TryParse(Get("PROXY_PORT"), out var pp) ? pp : null,
+            InterceptHttps = Get("INTERCEPT_HTTPS") is not ("0" or "false" or "False" or "no"),
+            CaFile = Get("CA_FILE"),
         };
     }
 }
