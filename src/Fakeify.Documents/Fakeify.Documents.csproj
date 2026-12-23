@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Fakeify.Documents</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Fakeify.Core\Fakeify.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Programs and tests import Pdfium.targets themselves; this keeps the library next to this project's own build too. -->
+  <Import Project="Pdfium.targets" />
+
+</Project>

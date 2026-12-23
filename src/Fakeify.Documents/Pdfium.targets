@@ -1,0 +1,20 @@
+<Project>
+  <!--
+    Copies the native PDFium library (PDF support) next to the program. Imported by every program that uses
+    Fakeify.Documents, so it is evaluated with that program's RuntimeIdentifier when publishing for another platform.
+    tools/fetch_pdfium.py downloads the libraries into native/<rid>/ (they are not committed).
+  -->
+  <PropertyGroup>
+    <_FakeifyHostOs Condition="$([MSBuild]::IsOSPlatform('Windows'))">win</_FakeifyHostOs>
+    <_FakeifyHostOs Condition="$([MSBuild]::IsOSPlatform('OSX'))">osx</_FakeifyHostOs>
+    <_FakeifyHostOs Condition="'$(_FakeifyHostOs)' == ''">linux</_FakeifyHostOs>
+    <_FakeifyHostArch>$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</_FakeifyHostArch>
+    <PdfiumRid Condition="'$(PdfiumRid)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</PdfiumRid>
+    <PdfiumRid Condition="'$(PdfiumRid)' == ''">$(_FakeifyHostOs)-$(_FakeifyHostArch)</PdfiumRid>
+    <_FakeifyPdfiumDir>$(MSBuildThisFileDirectory)native/</_FakeifyPdfiumDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(_FakeifyPdfiumDir)$(PdfiumRid)/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(_FakeifyPdfiumDir)LICENSE-pdfium.txt" Condition="Exists('$(_FakeifyPdfiumDir)LICENSE-pdfium.txt')" Link="LICENSE-pdfium.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

@@ -13,6 +13,7 @@ public sealed class ValueFaker
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private readonly Random _rng;
+    internal Random Rng => _rng;
     private readonly bool _consistent;
     private readonly Dictionary<string, string> _cache = new(StringComparer.Ordinal);
 
@@ -630,7 +631,7 @@ public sealed class ValueFaker
         return res;
     }
 
-    private string PickBySize(string[] pool, int len)
+    internal string PickBySize(string[] pool, int len)
     {
         var candidates = pool.Where(w => Math.Abs(w.Length - len) <= Math.Max(1, len / 4) && w.Length >= Math.Min(len, 3)).ToArray();
         return Pick(candidates.Length > 0 ? candidates : pool);
@@ -663,7 +664,7 @@ public sealed class ValueFaker
     }
 
     /// <summary>Replace letters with random letters (same case) and digits with random digits.</summary>
-    private string CharShape(string v)
+    internal string CharShape(string v)
     {
         var sb = new StringBuilder(v.Length);
         foreach (var c in v)
@@ -713,7 +714,7 @@ public sealed class ValueFaker
         return sb.ToString();
     }
 
-    private static string MatchCase(string original, string replacement)
+    internal static string MatchCase(string original, string replacement)
     {
         if (original.Length == 0 || replacement.Length == 0) return replacement;
         if (original.All(c => !char.IsLetter(c) || char.IsUpper(c)) && original.Count(char.IsLetter) > 1) return replacement.ToUpperInvariant();
@@ -722,7 +723,7 @@ public sealed class ValueFaker
         return replacement;
     }
 
-    private string Pick(string[] arr) => arr[_rng.Next(arr.Length)];
+    internal string Pick(string[] arr) => arr[_rng.Next(arr.Length)];
 
     private decimal RandDec(double min, double max) => (decimal)(min + _rng.NextDouble() * (max - min));
 
@@ -761,7 +762,7 @@ public sealed class ValueFaker
         return true;
     }
 
-    private string Count(string original, string fake)
+    internal string Count(string original, string fake)
     {
         if (!string.Equals(original, fake, StringComparison.Ordinal)) ReplacedCount++;
         return fake;
