@@ -47,6 +47,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Fetch PDFium (PDF support)
+        run: python3 tools/fetch_pdfium.py linux-x64
       - run: dotnet run --project tests/Fakeify.Tests -c Release
 
   python:
@@ -67,6 +69,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      - name: Fetch PDFium (PDF support)
+        run: python3 tools/fetch_pdfium.py linux-x64
       - name: Build CLI and start a server for the integration tests
         run: |
           dotnet publish src/Fakeify.Cli/Fakeify.Cli.csproj -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -o out/cli
@@ -85,7 +89,7 @@ jobs:
         run: |
           sed -i "s/^version = .*/version = \"$VERSION\"/" pyproject.toml
           sed -i "s/^__version__ = .*/__version__ = \"$VERSION\"/" src/fakeify/__init__.py
-          python -m pip install -e ".[test]"
+          python -m pip install -e ".[test]" pypdfium2
           python -m pytest -v -rs || (cat ../server.log; exit 1)
 
       - name: Build wheel
@@ -113,6 +117,8 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Fetch PDFium (PDF support)
+        run: python tools/fetch_pdfium.py win-x64
       - name: Test (Windows line endings)
         run: dotnet run --project tests/Fakeify.Tests -c Release
 
@@ -200,6 +206,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Fetch PDFium (PDF support)
+        run: python3 tools/fetch_pdfium.py win-x64 linux-x64
       - name: Publish web service
         run: |
           mkdir -p dist
@@ -239,6 +247,8 @@ jobs:
         with:
           node-version: 22
 
+      - name: Fetch PDFium (PDF support)
+        run: python3 tools/fetch_pdfium.py ${{ matrix.rid }}
       - name: Publish CLI (${{ matrix.rid }})
         run: >
           dotnet publish src/Fakeify.Cli/Fakeify.Cli.csproj -c Release -r ${{ matrix.rid }} --self-contained true
@@ -250,6 +260,9 @@ jobs:
         run: |
           chmod +x vscode-extension/bin/fakeify
           echo '{"email":"real.person@company.com","age":41}' | vscode-extension/bin/fakeify
+          vscode-extension/bin/fakeify samples/documents/bank-statement.pdf -o "$RUNNER_TEMP/statement.pdf"
+          head -c 5 "$RUNNER_TEMP/statement.pdf" | grep -q '%PDF-'
+          vscode-extension/bin/fakeify samples/documents/ledger.xlsx -o "$RUNNER_TEMP/ledger.xlsx"
 
       - name: Package VS Code extension
         working-directory: vscode-extension
@@ -305,6 +318,8 @@ jobs:
           $out = '{"email":"real.person@company.com"}' | & "$dir\bin\fakeify.exe"
           Write-Host "CLI output: $out"
           if ($out -like "*real.person*") { throw "CLI did not fakeify" }
+          & "$dir\bin\fakeify.exe" samples\documents\bank-statement.pdf -o "$env:RUNNER_TEMP\statement.pdf"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\statement.pdf")) { throw "CLI could not fake a PDF" }
           $u = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
           Start-Sleep -Seconds 3
           if (Test-Path "$dir\Fakeify.exe") { throw "uninstall left Fakeify.exe behind" }

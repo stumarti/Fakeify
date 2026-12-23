@@ -1,7 +1,7 @@
 {
   "name": "fakeify",
   "displayName": "Fakeify",
-  "description": "Replace real data with realistic fake data — same structure, same types. JSON, CSV, XML, YAML, SQL, .env, HTML, logs and more.",
+  "description": "Replace real data with realistic fake data — same structure, same types. JSON, CSV, XML, YAML, SQL, .env, HTML, logs and more — and fake copies of PDF, Word, Excel and PowerPoint files.",
   "version": "1.0.0",
   "publisher": "stumarti",
   "license": "MIT",
@@ -22,7 +22,8 @@
       { "command": "fakeify.openCopy", "title": "Open Fake Copy", "category": "Fakeify" },
       { "command": "fakeify.replace", "title": "Replace With Fake Data", "category": "Fakeify" },
       { "command": "fakeify.copy", "title": "Copy Fake Version", "category": "Fakeify" },
-      { "command": "fakeify.pasteFake", "title": "Paste Clipboard as Fake Data", "category": "Fakeify" }
+      { "command": "fakeify.pasteFake", "title": "Paste Clipboard as Fake Data", "category": "Fakeify" },
+      { "command": "fakeify.fakeDocument", "title": "Save Fake Copy of Document (PDF, Word, Excel, PowerPoint)", "category": "Fakeify" }
     ],
     "keybindings": [
       { "command": "fakeify.openCopy", "key": "ctrl+alt+f", "mac": "cmd+alt+f", "when": "editorTextFocus" },
@@ -39,7 +40,8 @@
         { "command": "fakeify.pasteFake", "group": "2@2", "when": "!editorReadonly" }
       ],
       "explorer/context": [
-        { "command": "fakeify.openCopy", "group": "navigation@99", "when": "!explorerResourceIsFolder" }
+        { "command": "fakeify.openCopy", "group": "navigation@99", "when": "!explorerResourceIsFolder && resourceExtname not in fakeify.documentExtensions" },
+        { "command": "fakeify.fakeDocument", "group": "navigation@99", "when": "!explorerResourceIsFolder && resourceExtname in fakeify.documentExtensions" }
       ]
     },
     "submenus": [
@@ -80,6 +82,21 @@
           "type": "boolean",
           "default": true,
           "description": "Once a day, tell me when a newer Fakeify release is published on GitHub."
+        },
+        "fakeify.documents.watermark": {
+          "type": "boolean",
+          "default": true,
+          "description": "Stamp fake copies of PDFs with a FAKE DATA mark."
+        },
+        "fakeify.documents.keepTotals": {
+          "type": "boolean",
+          "default": true,
+          "description": "Scale amounts in documents by one hidden factor so totals and balances still add up."
+        },
+        "fakeify.documents.removeImages": {
+          "type": "boolean",
+          "default": false,
+          "description": "Blank pictures (logos, signatures, photos) in fake copies of documents."
         },
         "fakeify.cliPath": {
           "type": "string",

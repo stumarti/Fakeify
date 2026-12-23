@@ -107,6 +107,28 @@ internal static class Screenshot
 
             try
             {
+                // The "Fake a file" window with the sample bank statement.
+                var sample = FindSample(Path.Combine("samples", "documents", "bank-statement.pdf"));
+                if (sample != null)
+                {
+                    using var docs = new DocumentForm(() => form.CurrentOptions(1234), new AppSettings(), form.Icon)
+                    {
+                        StartPosition = FormStartPosition.Manual, Location = new Point(30, 30), Size = new Size(1180, 760), ShowInTaskbar = false,
+                    };
+                    docs.Show(form);
+                    RunOnUi(docs.LoadForScreenshotAsync(sample));
+                    Pump(800);
+                    Save(docs, Sibling("-documents"));
+                    docs.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                File.AppendAllText(path + ".error.txt", "Documents screenshot: " + ex);
+            }
+
+            try
+            {
                 CaptureServer(form);
                 Save(form, Sibling("-server"));
             }
@@ -127,6 +149,16 @@ internal static class Screenshot
             File.WriteAllText(path + ".error.txt", ex.ToString());
             return 1;
         }
+    }
+
+    private static string? FindSample(string relative)
+    {
+        for (var dir = new DirectoryInfo(Environment.CurrentDirectory); dir != null; dir = dir.Parent)
+        {
+            var p = Path.Combine(dir.FullName, relative);
+            if (File.Exists(p)) return p;
+        }
+        return null;
     }
 
     private static void CaptureServer(MainForm form)

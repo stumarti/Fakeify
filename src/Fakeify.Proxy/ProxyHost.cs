@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using Fakeify.Core;
+using Fakeify.Documents;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -146,7 +147,8 @@ public sealed class ProxyHost : IAsyncDisposable
 
         app.Use(async (ctx, next) =>
         {
-            if (settings.ApiKey is { Length: > 0 } key && ctx.Request.Path != "/" && ctx.Request.Path != "/health")
+            bool open = ctx.Request.Path == "/" || ctx.Request.Path == "/health" || ctx.Request.Path == "/documents" && HttpMethods.IsGet(ctx.Request.Method);
+            if (settings.ApiKey is { Length: > 0 } key && !open)
             {
                 string? given = ctx.Request.Headers["X-Fakeify-Key"].FirstOrDefault() ?? ctx.Request.Query["key"].FirstOrDefault();
                 if (given != key)
@@ -186,6 +188,9 @@ public sealed class ProxyHost : IAsyncDisposable
             return Results.Text(r.Output, ctx.Request.ContentType ?? "text/plain; charset=utf-8");
         });
 
+        app.MapGet("/documents", () => Results.Content(DocumentsPage.Html(settings.ApiKey is { Length: > 0 }), "text/html; charset=utf-8"));
+        app.MapPost("/fakeify/file", (Delegate)FakeFile);
+
         // Cast to Delegate so the returned IResult is written (a plain HttpContext lambda would be a RequestDelegate).
         app.Map("/fetch", (Delegate)((HttpContext ctx) =>
             Forward(ctx, ctx.Request.Query["url"].FirstOrDefault(), ctx.Request.Query["method"].FirstOrDefault())));
@@ -199,6 +204,96 @@ public sealed class ProxyHost : IAsyncDisposable
             return Forward(ctx, target + QueryWithout(ctx.Request.Query, drop), null);
         });
     }
+
+    /// <summary>POST /fakeify/file: the body (or a multipart "file" field) is a document; the answer is its fake copy.</summary>
+    private async Task<IResult> FakeFile(HttpContext ctx)
+    {
+        var sw = Stopwatch.StartNew();
+        var q = ctx.Request.Query;
+        var sizeFeature = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (sizeFeature is { IsReadOnly: false }) sizeFeature.MaxRequestBodySize = Settings.MaxFileBytes;
+
+        string? name = q["name"].FirstOrDefault();
+        byte[] data;
+        try
+        {
+            if (ctx.Request.ContentType?.StartsWith("multipart/form-data", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted);
+                var f = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
+                if (f == null) return Results.Text("Send the document as the request body, or as a multipart form field called \"file\".\n", statusCode: 400);
+                if (f.Length > Settings.MaxFileBytes) return Results.Text($"The file is larger than the limit ({Settings.MaxFileBytes:N0} bytes).\n", statusCode: 413);
+                name ??= f.FileName;
+                using var ms = new MemoryStream();
+                await f.CopyToAsync(ms, ctx.RequestAborted);
+                data = ms.ToArray();
+            }
+            else
+            {
+                var read = await ProxyNet.ReadLimited(ctx.Request.Body, Settings.MaxFileBytes, ctx.RequestAborted);
+                if (read == null) return Results.Text($"The file is larger than the limit ({Settings.MaxFileBytes:N0} bytes).\n", statusCode: 413);
+                data = read;
+            }
+        }
+        catch (Microsoft.AspNetCore.Http.BadHttpRequestException ex) { return Results.Text(ex.Message + "\n", statusCode: ex.StatusCode); }
+
+        bool envelope = q["envelope"].FirstOrDefault() is "1" or "true" or "json";
+        DocumentResult r;
+        try
+        {
+            var docOptions = new DocumentOptions
+            {
+                RemoveImages = q["removeImages"].FirstOrDefault() is "1" or "true" or "on",
+                Watermark = q["watermark"].FirstOrDefault() is not ("0" or "false" or "off"),
+                KeepTotals = q["amounts"].FirstOrDefault() is not "random",
+            };
+            string? password = ctx.Request.Headers["X-Fakeify-Password"].FirstOrDefault() ?? q["password"].FirstOrDefault();
+            r = DocumentFakeifier.Fakeify(data, name, Options(ctx), docOptions, password);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidDataException or InvalidOperationException or IOException or System.Xml.XmlException)
+        {
+            Log("POST", "(file sent to /fakeify/file) " + name, 400, null, 0, sw, null, null, ex.Message);
+            if (envelope)
+            {
+#pragma warning disable CS8620
+                return Results.Json(new Dictionary<string, object?> { ["error"] = ex.Message }, ProxyJson.Default.DictionaryStringObject, statusCode: 400);
+#pragma warning restore CS8620
+            }
+            return Results.Text("Could not fakeify the file: " + ex.Message + "\n", statusCode: 400);
+        }
+
+        string outName = DocumentFakeifier.FakeFileName(Path.GetFileName(name ?? "document"), r.Extension);
+        if (Path.GetExtension(outName).Length == 0) outName += r.Extension;
+        string type = ProxyEngine.DocumentContentType(r.Kind);
+        Log("POST", "(file sent to /fakeify/file) " + (name ?? ""), 200, r.Kind.ToString(), r.Replaced, sw, Short(r.OriginalText), Short(r.FakeText), r.Warnings.Count > 0 ? string.Join(" ", r.Warnings) : null);
+
+        if (envelope)
+        {
+            var env = new Dictionary<string, object?>
+            {
+                ["fileName"] = outName,
+                ["contentType"] = type,
+                ["format"] = r.Kind.ToString(),
+                ["replaced"] = r.Replaced,
+                ["summary"] = r.Summary(),
+                ["warnings"] = r.Warnings.ToArray(),
+                ["notes"] = r.Notes.ToArray(),
+                ["originalText"] = r.OriginalText,
+                ["text"] = r.FakeText,
+                ["data"] = Convert.ToBase64String(r.Output),
+            };
+#pragma warning disable CS8620
+            return Results.Json(env, ProxyJson.Default.DictionaryStringObject);
+#pragma warning restore CS8620
+        }
+        ctx.Response.Headers["X-Fakeify-Format"] = r.Kind.ToString();
+        ctx.Response.Headers["X-Fakeify-Replaced"] = r.Replaced.ToString();
+        ctx.Response.Headers["X-Fakeify-Summary"] = Uri.EscapeDataString(r.Summary());
+        if (r.Warnings.Count > 0) ctx.Response.Headers["X-Fakeify-Warning"] = Uri.EscapeDataString(string.Join(" ", r.Warnings));
+        return Results.File(r.Output, type, outName);
+    }
+
+    private static string? Short(string s) => s.Length <= 200_000 ? s : null;
 
     private async Task<IResult> Forward(HttpContext ctx, string? url, string? methodOverride)
     {
@@ -257,6 +352,14 @@ public sealed class ProxyHost : IAsyncDisposable
         }
         // 204 No Content / 304 Not Modified (and HEAD) must not have a body — writing one throws and drops the connection.
         if (result.Status is 204 or 304 || HttpMethods.IsHead(ctx.Request.Method)) return Results.StatusCode(result.Status);
+        if (result.BinaryBody != null)
+        {
+            ctx.Response.StatusCode = result.Status;
+            ctx.Response.ContentType = result.ContentType ?? "application/octet-stream";
+            ctx.Response.ContentLength = result.BinaryBody.Length;
+            await ctx.Response.Body.WriteAsync(result.BinaryBody, ctx.RequestAborted);
+            return Results.Empty;
+        }
         return Results.Text(result.Body, result.ContentType ?? "text/plain; charset=utf-8", Encoding.UTF8, result.Status);
     }
 

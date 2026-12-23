@@ -48,6 +48,7 @@ public sealed class DocumentFaker
     private readonly HashSet<string> _bics = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
     private readonly HashSet<string> _replaced = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _produced = new(StringComparer.Ordinal);
     private readonly Dictionary<int, int> _years = new();
     private int _dayFirstVotes, _monthFirstVotes;
     private bool _ukStyle, _euroStyle;
@@ -86,7 +87,7 @@ public sealed class DocumentFaker
     /// Original values that must not appear anywhere in the finished document. Used to check the output after
     /// writing it, so a value that could not be changed (text inside an image, an odd font) is reported.
     /// </summary>
-    public IEnumerable<string> LeakCheckValues => _replaced;
+    public IEnumerable<string> LeakCheckValues => _replaced.Where(v => !_produced.Contains(v) && !_produced.Any(p => p.Contains(v, StringComparison.Ordinal)));
 
     private enum NameRole { First, Last }
     private enum PhraseKind { Company, Street, Town, Name }
@@ -314,7 +315,8 @@ public sealed class DocumentFaker
             if (rep == orig) return;
             result.Add(new TextReplacement(s, len, orig, rep, kind));
             _counts[kind] = _counts.GetValueOrDefault(kind) + 1;
-            if (kind != "amount" && kind != "number" || orig.Count(char.IsDigit) >= 6) _replaced.Add(orig);
+            if (kind != "amount" && (kind != "number" || orig.Count(char.IsDigit) >= 6)) _replaced.Add(orig);
+            _produced.Add(rep);
         }
 
         // Things that stay: page numbers and times of day.
@@ -433,6 +435,7 @@ public sealed class DocumentFaker
             string kind = v.Contains('.') ? "amount" : "number";
             _counts[kind] = _counts.GetValueOrDefault(kind) + 1;
             if (digits >= 6) _replaced.Add(v);
+            _produced.Add(r);
         }
         return r;
     }

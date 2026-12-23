@@ -98,6 +98,10 @@ public sealed class MainForm : Form
         pasteFake.Click += (_, _) => PasteAndFakeify();
         _tips.SetToolTip(pasteFake, "Paste from the clipboard, fakeify it and copy the result (Ctrl+Shift+V)");
 
+        var fakeFile = new ActionButton("Fake a file…", ActionButton.GlyphDocument, ActionButton.Look.Secondary) { Margin = new Padding(0, 0, 18, 0) };
+        fakeFile.Click += (_, _) => OpenDocumentWindow(null);
+        _tips.SetToolTip(fakeFile, "Make a fake copy of a PDF, Word, Excel or PowerPoint file — names, numbers, IBANs and addresses replaced, layout kept (Ctrl+O)");
+
         var fake = new ActionButton("Fakeify again", ActionButton.GlyphRefresh, ActionButton.Look.Secondary);
         fake.Click += (_, _) => RunFakeify();
         _tips.SetToolTip(fake, "Fakeify the input again — new random values each time (Ctrl+Enter)");
@@ -148,7 +152,7 @@ public sealed class MainForm : Form
         _serverToggle.Click += (_, _) => SetServerPanel(_main!.Panel2Collapsed);
         _tips.SetToolTip(_serverToggle, "Run a local web service that agents call instead of live sites — they get real responses with fake values.");
 
-        actions.Controls.AddRange(new Control[] { pasteFake, fake, copy, clear });
+        actions.Controls.AddRange(new Control[] { pasteFake, fakeFile, fake, copy, clear });
         var manual = new ActionButton("Manual", ActionButton.GlyphHelp, ActionButton.Look.Quiet) { Margin = new Padding(0, 0, 2, 0) };
         manual.Click += (_, _) => AboutForm.OpenUrl(ManualUrl);
         _tips.SetToolTip(manual, "Open the user manual on GitHub (F1)");
@@ -592,6 +596,7 @@ public sealed class MainForm : Form
         else if (e.Control && e.Shift && e.KeyCode == Keys.C) { CopyOutput(showStatus: true); e.SuppressKeyPress = true; }
         else if (e.Control && e.KeyCode is Keys.D1 or Keys.D2 or Keys.D3) { _view.SelectedIndex = e.KeyCode - Keys.D1; e.SuppressKeyPress = true; }
         else if (e.KeyCode == Keys.F1) { AboutForm.OpenUrl(ManualUrl); e.SuppressKeyPress = true; }
+        else if (e.Control && e.KeyCode == Keys.O) { OpenDocumentWindow(null); e.SuppressKeyPress = true; }
         else if (e.KeyCode == Keys.F8)
         {
             var box = ActiveControl as HighlightBox ?? (_editors.Panel2Collapsed ? _input : _output);
@@ -612,6 +617,11 @@ public sealed class MainForm : Form
         {
             if (e.Data?.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
             {
+                if (IsDocument(files[0]))
+                {
+                    OpenDocumentWindow(files[0]);
+                    return;
+                }
                 var info = new FileInfo(files[0]);
                 if (info.Length > 20 * 1024 * 1024)
                 {
@@ -631,6 +641,35 @@ public sealed class MainForm : Form
         {
             SetStatus("Couldn't read that file: " + ex.Message, error: true);
         }
+    }
+
+    /// <summary>PDF, Word, Excel and PowerPoint files go to the "Fake a file" window instead of the text editor.</summary>
+    private static bool IsDocument(string path)
+    {
+        if (Fakeify.Documents.DocumentFakeifier.IsDocumentFileName(path)) return true;
+        try
+        {
+            using var f = File.OpenRead(path);
+            var head = new byte[8];
+            int n = f.Read(head, 0, head.Length);
+            return n >= 5 && head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F';
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private DocumentForm? _documents;
+
+    internal void OpenDocumentWindow(string? path)
+    {
+        if (_documents == null || _documents.IsDisposed)
+        {
+            _documents = new DocumentForm(() => CurrentOptions(), _settings, Icon);
+            _documents.FormClosed += (_, _) => { if (!_demo) _settings.Save(); };
+            _documents.Show(this);
+        }
+        else _documents.Activate();
+        if (path != null) _ = _documents.OpenAsync(path);
     }
 
     protected override async void OnFormClosing(FormClosingEventArgs e)

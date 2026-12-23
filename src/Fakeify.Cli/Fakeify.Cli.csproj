@@ -16,6 +16,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Fakeify.Core\Fakeify.Core.csproj" />
+    <ProjectReference Include="..\Fakeify.Documents\Fakeify.Documents.csproj" />
   </ItemGroup>
+
+  <PropertyGroup>
+    <!-- pdfium.dll ships inside the single-file binary and is unpacked on first use. -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <Import Project="..\Fakeify.Documents\Pdfium.targets" />
 
 </Project>

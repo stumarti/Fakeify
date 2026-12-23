@@ -127,3 +127,43 @@ def test_fixture_in_a_real_test(fakeify):
 def test_bad_format_from_cli_raises():
     with pytest.raises(fakeify.FakeifyError):
         fakeify.fakeify_text("{not json", "json")
+
+
+# ───────────────────────────── documents ─────────────────────────────
+
+def _pdf_text(path):
+    pypdfium2 = pytest.importorskip("pypdfium2")
+    doc = pypdfium2.PdfDocument(str(path))
+    return "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+
+
+def test_pdf_statement(samples, tmp_path):
+    out = tmp_path / "fake.pdf"
+    result = fakeify.fakeify_document(samples / "documents" / "bank-statement.pdf", out, seed=3)
+    assert out.read_bytes().startswith(b"%PDF-")
+    assert result.replaced > 40 and "IBAN" in result.summary
+    text = _pdf_text(out)
+    for real in ("Ashcombe", "GB33 BUKB 2020 1555 5555 55", "41823760", "Linden Grove", "KT2 6QH", "4,215.80", "HOLLOWAY"):
+        assert real not in text and real not in result.text
+    assert "FAKE DATA" in text
+    assert "Sort code" in text and "Opening balance" in text      # labels stay
+
+
+def test_word_and_excel(samples, tmp_path):
+    docx = fakeify.fakeify_file(samples / "documents" / "loan-letter.docx", out=tmp_path / "loan.docx", seed=4)
+    xlsx = fakeify.fakeify_file(samples / "documents" / "ledger.xlsx", out=tmp_path / "ledger.xlsx", seed=4)
+    import zipfile
+    for path, real in ((docx, ["Ashcombe", "41823760", "Priya", "12,500.00"]), (xlsx, ["Helena", "Voss", "DE89 3704"])):
+        with zipfile.ZipFile(path) as z:
+            blob = "".join(z.read(n).decode("utf-8", "replace") for n in z.namelist() if n.endswith(".xml"))
+        for r in real:
+            assert r not in blob, r
+
+
+def test_document_default_name(samples, tmp_path):
+    import shutil
+    src = tmp_path / "invoice.pdf"
+    shutil.copy(samples / "documents" / "invoice.pdf", src)
+    result = fakeify.fakeify_document(src)
+    assert result.path == tmp_path / "invoice (fake).pdf" and result.path.exists()
+    assert src.read_bytes() == (samples / "documents" / "invoice.pdf").read_bytes()   # original untouched

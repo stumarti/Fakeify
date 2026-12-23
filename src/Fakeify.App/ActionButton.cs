@@ -162,5 +162,8 @@ internal sealed class ActionButton : Button
     public const string GlyphClear = "";
     public const string GlyphServer = "";
     public const string GlyphHelp = "";
+    public const string GlyphOpen = "\uE8E5";
+    public const string GlyphSave = "\uE74E";
+    public const string GlyphDocument = "\uE8A5";
     public const string GlyphInfo = "";
 }

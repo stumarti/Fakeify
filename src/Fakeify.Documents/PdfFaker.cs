@@ -422,6 +422,10 @@ internal static unsafe class PdfFaker
             return sameRight > sameLeft;
         }
 
+        // Page positions of top-level objects, so a replacement goes where the original was (keeps reading order).
+        var index = new Dictionary<IntPtr, int>();
+        for (int i = 0, count = FPDFPage_CountObjects(page); i < count; i++) index[FPDFPage_GetObject(page, i)] = i;
+
         int fallbacks = 0;
         foreach (var o in order)
         {
@@ -440,7 +444,7 @@ internal static unsafe class PdfFaker
             // Numbers are usually right-aligned in tables: keep the right edge, but only when this object held the whole number.
             bool whole = ks.All(k => drop[k]) && ks.Count > 1 && RightAligned(o);
             Trace($"  object '{oldText}' -> '{newText}' parent={(parents.TryGetValue(o, out var pp) && pp.Form != IntPtr.Zero ? "form" : "page")}");
-            if (ReplaceText(doc, page, o, oldText, newText, parents, fontChars, forceStandard: scanned, keepRightEdge: whole)) fallbacks++;
+            if (ReplaceText(doc, page, o, oldText, newText, parents, fontChars, forceStandard: scanned, keepRightEdge: whole, index.TryGetValue(o, out var at) ? at : -1)) fallbacks++;
         }
         return fallbacks;
     }
@@ -449,7 +453,7 @@ internal static unsafe class PdfFaker
 
     /// <summary>Put <paramref name="text"/> in place of a text object's text. Returns true when a standard font had to be used.</summary>
     private static bool ReplaceText(IntPtr doc, IntPtr page, IntPtr obj, string oldText, string text,
-        Dictionary<IntPtr, Parent> parents, Dictionary<string, HashSet<char>> fontChars, bool forceStandard, bool keepRightEdge)
+        Dictionary<IntPtr, Parent> parents, Dictionary<string, HashSet<char>> fontChars, bool forceStandard, bool keepRightEdge, int pageIndex)
     {
         parents.TryGetValue(obj, out var parent);
         parent ??= new Parent();
@@ -487,7 +491,9 @@ internal static unsafe class PdfFaker
         FPDFPageObj_SetFillColor(std, r, g, b, Math.Max(a, 1));
         if (FPDFPageObj_GetStrokeColor(obj, out var sr, out var sg, out var sb, out var sa) != 0) FPDFPageObj_SetStrokeColor(std, sr, sg, sb, sa);
         FPDFTextObj_SetTextRenderMode(std, mode is >= 0 and <= 2 ? mode : 0);
-        FPDFPage_InsertObject(page, std);
+        // Insert in front of the original (which is removed below), so every other object keeps its index.
+        if (pageIndex >= 0 && parent.Form == IntPtr.Zero) FPDFPage_InsertObjectAtIndex(page, std, (nuint)pageIndex);
+        else FPDFPage_InsertObject(page, std);
         if (FPDFPageObj_GetBounds(std, out var nl, out _, out var nr2, out _) != 0)
         {
             double dx = alignRight ? or - nr2 : ol - nl;
