@@ -1,22 +1,30 @@
 """Download the PDFium library (PDF support) for each platform into src/Fakeify.Documents/native/<rid>/.
 
 PDFium is Google's PDF engine (BSD/Apache licensed). The builds come from the pypdfium2 project's wheels on PyPI,
-pinned to one version so every build uses the same library.
+pinned by exact file name and SHA-256: a wheel that doesn't match is refused and the build stops, so a changed or
+added file on PyPI can never end up inside Fakeify. To update, change VERSION and every hash together.
 
     python tools/fetch_pdfium.py                 # this machine's platform
     python tools/fetch_pdfium.py win-x64 linux-x64 osx-arm64
     python tools/fetch_pdfium.py all
 """
-import io, json, os, platform, sys, urllib.request, zipfile
+import hashlib, io, os, platform, sys, urllib.request, zipfile
 
 VERSION = "5.16.0"   # pypdfium2 release (PDFium build 161.0.8216)
 WHEELS = {
-    "win-x64": ("win_amd64", "pdfium.dll"),
-    "win-arm64": ("win_arm64", "pdfium.dll"),
-    "linux-x64": ("manylinux_2_17_x86_64", "libpdfium.so"),
-    "linux-arm64": ("manylinux_2_17_aarch64", "libpdfium.so"),
-    "osx-x64": ("macosx_13_0_x86_64", "libpdfium.dylib"),
-    "osx-arm64": ("macosx_13_0_arm64", "libpdfium.dylib"),
+    # rid: (wheel file name, SHA-256 of the wheel, library inside it)
+    "win-x64": ("pypdfium2-5.16.0-py3-none-win_amd64.whl",
+                "20b6c37a2e88c2f8a446f4c64fa782fb55851202026bff743583be7ea7be47dc", "pdfium.dll"),
+    "win-arm64": ("pypdfium2-5.16.0-py3-none-win_arm64.whl",
+                  "b16e74ee74b5390c96d446d8cb56ebb4f7056c4755ec4ea6a16e637515a21e59", "pdfium.dll"),
+    "linux-x64": ("pypdfium2-5.16.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+                  "0e3db86fab2a61f32fee081bad893fd7935bf2ff48f1dadd4d38d53d27058e75", "libpdfium.so"),
+    "linux-arm64": ("pypdfium2-5.16.0-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+                    "eed3dcd8ca89a4333ba55900ff3ffa69489a09baf36a508828754b1f913134a9", "libpdfium.so"),
+    "osx-x64": ("pypdfium2-5.16.0-py3-none-macosx_13_0_x86_64.whl",
+                "65aeda7bb1baa9b445b4a5e0312ad2e753f0d0b54f3a44628f7fdbf7c2b1cdd1", "libpdfium.dylib"),
+    "osx-arm64": ("pypdfium2-5.16.0-py3-none-macosx_13_0_arm64.whl",
+                  "c5da8b7dda11331208dc5678f06184ed87444078dd3cdc9830aa56c4f9c427cc", "libpdfium.dylib"),
 }
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "Fakeify.Documents", "native")
 
@@ -28,18 +36,22 @@ def host_rid():
 
 
 def main(rids):
-    with urllib.request.urlopen(f"https://pypi.org/pypi/pypdfium2/{VERSION}/json", timeout=60) as r:
-        files = json.load(r)["urls"]
     for rid in rids:
-        tag, lib = WHEELS[rid]
+        if rid not in WHEELS:
+            sys.exit(f"Unknown platform {rid!r}; known: {', '.join(WHEELS)}")
+        wheel, sha256, lib = WHEELS[rid]
         target = os.path.join(ROOT, rid, lib)
         if os.path.exists(target):
             print(f"{rid}: already there")
             continue
-        wheel = next(f for f in files if f["filename"].endswith(".whl") and tag in f["filename"])
-        print(f"{rid}: downloading {wheel['filename']}")
-        with urllib.request.urlopen(wheel["url"], timeout=300) as r:
+        # PyPI's fixed download address for a file (no index lookup, so nothing can be swapped in there).
+        url = f"https://files.pythonhosted.org/packages/py3/p/pypdfium2/{wheel}"
+        print(f"{rid}: downloading {wheel}")
+        with urllib.request.urlopen(url, timeout=300) as r:
             data = r.read()
+        actual = hashlib.sha256(data).hexdigest()
+        if actual != sha256:
+            sys.exit(f"{rid}: SHA-256 mismatch for {wheel}\n  expected {sha256}\n  got      {actual}\nRefusing to use it.")
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             name = next(n for n in z.namelist() if n.endswith("/" + lib))
             os.makedirs(os.path.dirname(target), exist_ok=True)
