@@ -13,7 +13,11 @@ internal static class Program
         if (i >= 0 && i + 1 < args.Length)
             return Screenshot.Capture(args[i + 1]);
 
-        Application.Run(new MainForm());
+        // "Fakeify.exe statement.pdf" (Explorer's "Make a fake copy with Fakeify" menu) opens the file window straight away.
+        string? document = args.FirstOrDefault(a => !a.StartsWith("--") && File.Exists(a));
+        var main = new MainForm();
+        if (document != null) main.Shown += (_, _) => main.OpenDocumentWindow(Path.GetFullPath(document));
+        Application.Run(main);
         return 0;
     }
 }

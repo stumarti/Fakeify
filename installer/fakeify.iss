@@ -68,6 +68,7 @@ Name: "python"; Description: "Python package and pytest fixture (pip install --u
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"
 Name: "addtopath"; Description: "Add the command line and server to &PATH"; GroupDescription: "Command line:"; Components: cli server
+Name: "contextmenu"; Description: "Add ""Make a fake copy with Fakeify"" to the right-click menu of PDF, Word, Excel and PowerPoint files"; GroupDescription: "Explorer:"
 
 [Files]
 Source: "{#Dist}\Fakeify.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: app
@@ -83,6 +84,21 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Fakeify.exe"; Comment: "Past
 Name: "{autoprograms}\{#AppName} agent server"; Filename: "{app}\bin\fakeify-server.exe"; Comment: "Run the agent server in a console window"; Components: server
 Name: "{autoprograms}\{#AppName} manual"; Filename: "{#ManualUrl}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Fakeify.exe"; Tasks: desktopicon
+
+[Registry]
+; Right-click menu on documents (current user only, removed on uninstall).
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\Fakeify"; ValueType: string; ValueName: ""; ValueData: "Make a fake copy with Fakeify"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\Fakeify"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\Fakeify.exe"",0"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\Fakeify\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Fakeify.exe"" ""%1"""; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.docx\shell\Fakeify"; ValueType: string; ValueName: ""; ValueData: "Make a fake copy with Fakeify"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.docx\shell\Fakeify"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\Fakeify.exe"",0"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.docx\shell\Fakeify\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Fakeify.exe"" ""%1"""; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.xlsx\shell\Fakeify"; ValueType: string; ValueName: ""; ValueData: "Make a fake copy with Fakeify"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.xlsx\shell\Fakeify"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\Fakeify.exe"",0"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.xlsx\shell\Fakeify\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Fakeify.exe"" ""%1"""; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pptx\shell\Fakeify"; ValueType: string; ValueName: ""; ValueData: "Make a fake copy with Fakeify"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pptx\shell\Fakeify"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\Fakeify.exe"",0"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pptx\shell\Fakeify\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Fakeify.exe"" ""%1"""; Tasks: contextmenu
 
 [Run]
 Filename: "{cmd}"; Parameters: "/C ""{code:VSCodeCmd}"" --install-extension ""{app}\extras\fakeify.vsix"" --force"; \

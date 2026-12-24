@@ -36,6 +36,11 @@ internal sealed class AppSettings
     public bool ServerAllowRemote { get; set; }
     public ServerOptions Server { get; set; } = new();
 
+    public bool DocumentWatermark { get; set; } = true;
+    public bool DocumentKeepTotals { get; set; } = true;
+    public bool DocumentRemoveImages { get; set; }
+    public string LastDocumentFolder { get; set; } = "";
+
     public bool AutoUpdateCheck { get; set; } = true;
     public DateTime LastUpdateCheck { get; set; }
     public string SkippedVersion { get; set; } = "";

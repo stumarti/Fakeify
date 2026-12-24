@@ -19,6 +19,19 @@
 
 📖 **[User manual](docs/MANUAL.md)** — everything about the app, the agent server, the VS Code extension and the command line.
 
+## Fake documents too
+
+Drop a **PDF, Word, Excel or PowerPoint** file on Fakeify and save a copy with fake names, account numbers, IBANs
+(with valid check digits), card numbers, addresses, amounts and dates. The layout stays the same, balances still add up,
+dates move together, and the real text is removed from the file — not just covered. Scanned pages are removed rather than
+passed on, and every PDF page is marked **FAKE DATA**.
+
+![A bank statement and its fake copy](docs/document-example.png)
+
+Works in the Windows app (**Fake a file…**, drag and drop, or right-click a file in Explorer), from the command line
+(`fakeify statement.pdf`), in VS Code, through the agent server (an upload page at `/documents`, and PDFs fetched by
+agents come back faked) and from Python. See the [manual](docs/MANUAL.md#5-fake-a-file-pdf-word-excel-powerpoint).
+
 ## Four ways to use it
 
 | | What | Get it |
@@ -42,6 +55,7 @@
 - **Aggressiveness** — five levels from *Light* (only personal data changes) to *Maximum* (all text, including every key, is replaced — only the structure is left). Each level switches on more options, and every switch can be flipped by hand. At the default *Balanced* level keys are never changed and the same real value always becomes the same fake value, so IDs and emails still line up.
 - **Action bar / options bar** — the paste → fakeify → copy buttons are on top; format, view and options sit in their own bar underneath. **Manual** and **About** are on the right (F1 opens the manual).
 - **Agent server** — start the web service for agents right from the app (see below) and watch every request in a live log.
+- **Fake a file…** — make a fake copy of a PDF, Word, Excel or PowerPoint file (`Ctrl+O`, or drop the file on the window).
 - Drag a file onto the window to load it. Your choices are remembered between sessions.
 - **Updates itself** — checks GitHub once a day for a new published release and installs it in one click (verified against GitHub's SHA-256).
 - Shortcuts: `Ctrl+Shift+V` paste & fakeify · `Ctrl+Enter` fakeify again · `Ctrl+Shift+C` copy result.
@@ -187,6 +201,7 @@ Install the wheel from [Releases](../../releases) and put the `fakeify` CLI on y
 Needs the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 ```bash
+python tools/fetch_pdfium.py                               # PDF support (downloads PDFium for this machine, once)
 dotnet run --project tests/Fakeify.Tests                   # tests (runs on any OS)
 dotnet run --project src/Fakeify.App                       # Windows app (Windows only)
 dotnet run --project src/Fakeify.Server                    # web service
@@ -198,6 +213,7 @@ echo '{"email":"a@b.com"}' | dotnet run --project src/Fakeify.Cli
 | `src/Fakeify.Core` | The faking engine (no dependencies, cross-platform). |
 | `src/Fakeify.App` | Windows Forms app. |
 | `src/Fakeify.Cli` | Command-line tool, also bundled inside the VS Code extension. |
+| `src/Fakeify.Documents` | Fake copies of PDF (via Google's [PDFium](https://pdfium.googlesource.com/pdfium/)), Word, Excel and PowerPoint files. |
 | `src/Fakeify.Proxy` | The web service / proxy for agents (shared by the app and the server). |
 | `src/Fakeify.Server` | Standalone server executable and Dockerfile. |
 | `vscode-extension` | VS Code extension (plain JavaScript, no build step). |

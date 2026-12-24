@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
 using Fakeify.Core;
+using Fakeify.Documents;
 
 namespace Fakeify.Proxy;
 
@@ -27,7 +28,14 @@ public sealed record ProxyResult(
     string? OriginalBody,
     string? Error,
     Uri FinalUrl,
-    long Milliseconds);
+    long Milliseconds)
+{
+    /// <summary>Set instead of <see cref="Body"/> when the response was a document (PDF, Word, Excel …) that was faked.</summary>
+    public byte[]? BinaryBody { get; init; }
+
+    /// <summary>What was done to the document, when <see cref="BinaryBody"/> is set.</summary>
+    public string? DocumentSummary { get; init; }
+}
 
 /// <summary>
 /// Sends agents' requests to live sites and fakes the responses. Handles the upstream proxy (system, custom or none,
@@ -138,7 +146,11 @@ public sealed class ProxyEngine : IDisposable
             var bytes = await ProxyNet.ReadLimited(await resp.Content.ReadAsStreamAsync(ct), _settings.MaxBytes, ct);
             if (bytes == null) return Fail(413, $"The response is larger than the limit ({_settings.MaxBytes:N0} bytes).");
             if (!ProxyNet.IsTextual(contentType, bytes))
+            {
+                if (_settings.FakeDocuments && DocumentFakeifier.Detect(bytes, uri.AbsolutePath) != DocumentKind.Unknown)
+                    return FakeDocumentResponse(resp, uri, bytes, contentType, call, sw);
                 return Fail(415, $"The site returned binary content ({contentType ?? "unknown type"}). Fakeify only passes on text it can fake.");
+            }
 
             string original = ProxyNet.Decode(bytes, resp.Content.Headers.ContentType?.CharSet);
             FakeResult r;
@@ -162,6 +174,42 @@ public sealed class ProxyEngine : IDisposable
             return new ProxyResult((int)resp.StatusCode, contentType, r.Output, headers, r, original, r.Warning, uri, sw.ElapsedMilliseconds);
         }
     }
+
+    private ProxyResult FakeDocumentResponse(HttpResponseMessage resp, Uri uri, byte[] bytes, string? contentType, ProxyCall call, Stopwatch sw)
+    {
+        DocumentResult d;
+        try { d = DocumentFakeifier.Fakeify(bytes, Path.GetFileName(uri.AbsolutePath), call.Options); }
+        catch (Exception ex)
+        {
+            return new ProxyResult(502, "text/plain; charset=utf-8", "Could not fakeify the document: " + ex.Message + "\n", Array.Empty<KeyValuePair<string, string>>(),
+                null, null, ex.Message, uri, sw.ElapsedMilliseconds);
+        }
+        var headers = new List<KeyValuePair<string, string>>
+        {
+            new("X-Fakeify-Format", d.Kind.ToString()),
+            new("X-Fakeify-Replaced", d.Replaced.ToString()),
+            new("X-Fakeify-Upstream-Status", ((int)resp.StatusCode).ToString()),
+        };
+        if (d.Warnings.Count > 0) headers.Add(new("X-Fakeify-Warning", string.Join(" ", d.Warnings).Replace("\n", " ")));
+        if (uri != call.Url) headers.Add(new("X-Fakeify-Final-Url", uri.ToString()));
+        var name = Path.GetFileName(uri.AbsolutePath);
+        if (name.Length > 0) headers.Add(new("Content-Disposition", $"inline; filename=\"{DocumentFakeifier.FakeFileName(name, d.Extension).Replace("\"", "")}\""));
+        var fake = new FakeResult(d.FakeText, DataFormat.PlainText, d.Replaced, d.Warnings.Count > 0 ? string.Join(" ", d.Warnings) : null);
+        return new ProxyResult((int)resp.StatusCode, contentType ?? DocumentContentType(d.Kind), "", headers, fake, d.OriginalText, fake.Warning, uri, sw.ElapsedMilliseconds)
+        {
+            BinaryBody = d.Output,
+            DocumentSummary = d.Summary(),
+        };
+    }
+
+    public static string DocumentContentType(DocumentKind kind) => kind switch
+    {
+        DocumentKind.Pdf => "application/pdf",
+        DocumentKind.Word => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        DocumentKind.Excel => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        DocumentKind.PowerPoint => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
+    };
 
     // ───────────────────────────── request building ─────────────────────────────
 

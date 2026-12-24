@@ -9,10 +9,14 @@
     <Version>1.0.0</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- pdfium ships inside the single-file server binary. -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Fakeify.Proxy\Fakeify.Proxy.csproj" />
   </ItemGroup>
+
+  <Import Project="..\Fakeify.Documents\Pdfium.targets" />
 
 </Project>

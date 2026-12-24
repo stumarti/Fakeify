@@ -9,6 +9,7 @@ namespace Fakeify.Proxy;
 [JsonSerializable(typeof(Dictionary<string, object?>))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(int))]
+[JsonSerializable(typeof(string[]))]
 internal partial class ProxyJson : JsonSerializerContext;
 
 public sealed class ProxySettings
@@ -19,6 +20,12 @@ public sealed class ProxySettings
     public bool AllowPrivate { get; init; }
     public long MaxBytes { get; init; } = 10 * 1024 * 1024;
     public int TimeoutSeconds { get; init; } = 30;
+
+    /// <summary>Fake PDF, Word, Excel and PowerPoint responses (returned as a fake copy of the file) instead of refusing them.</summary>
+    public bool FakeDocuments { get; init; } = true;
+
+    /// <summary>Largest file accepted by POST /fakeify/file.</summary>
+    public long MaxFileBytes { get; init; } = 50 * 1024 * 1024;
 
     // ── Outgoing connections ──────────────────────────────────
 
@@ -91,6 +98,8 @@ public sealed class ProxySettings
             AllowPrivate = Get("ALLOW_PRIVATE") is "1" or "true" or "True" or "yes",
             MaxBytes = long.TryParse(Get("MAX_BYTES"), out var mb) ? mb : 10 * 1024 * 1024,
             TimeoutSeconds = int.TryParse(Get("TIMEOUT"), out var t) ? t : 30,
+            FakeDocuments = Get("FAKE_DOCUMENTS") is not ("0" or "false" or "False" or "no"),
+            MaxFileBytes = long.TryParse(Get("MAX_FILE_BYTES"), out var mfb) ? mfb : 50 * 1024 * 1024,
             Level = int.TryParse(Get("LEVEL"), out var lv) ? Math.Clamp(lv, 1, 5) : Fakeify.Core.Aggressiveness.Default,
             UpstreamProxy = Get("UPSTREAM_PROXY") ?? "system",
             UpstreamProxyUser = Get("UPSTREAM_PROXY_USER"),
@@ -204,7 +213,12 @@ internal static class ProxyHelp
               envelope=json    return an object with url, status, contentType, format, replaced and body as JSON
 
             Response headers: X-Fakeify-Format, X-Fakeify-Replaced, X-Fakeify-Upstream-Status.
-            Binary responses (images, PDFs, zips) are refused rather than passed through.
+            Documents (PDF, Word, Excel, PowerPoint) are faked too and come back as a fake copy of the file.
+            Other binary responses (images, zips) are refused rather than passed through.
+
+            Fake a document you have (download the fake copy, or open {b}/documents in a browser):
+              POST {b}/fakeify/file?name=statement.pdf   (body = the file, or a multipart form with a "file" field)
+                   removeImages=1, watermark=0, amounts=random, envelope=json (JSON with summary, warnings, text, base64 data)
             Private/local network targets are blocked unless FAKEIFY_ALLOW_PRIVATE=true.
 
             """;

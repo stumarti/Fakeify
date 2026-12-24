@@ -192,7 +192,8 @@ internal sealed class ForwardProxyServer
             sw.ElapsedMilliseconds, Limit(result.OriginalBody), result.Fake != null ? Limit(result.Body) : null, result.Fake == null ? result.Error : result.Fake.Warning));
 
         var outHeaders = result.Headers.ToList();
-        if (result.ContentType != null)
+        if (result.ContentType != null && result.BinaryBody != null) outHeaders.Add(new("Content-Type", result.ContentType));
+        else if (result.ContentType != null)
         {
             // The faked body is always written as UTF-8.
             string type = result.ContentType;
@@ -203,7 +204,8 @@ internal sealed class ForwardProxyServer
         }
         bool close = head.Header("Connection")?.Equals("close", StringComparison.OrdinalIgnoreCase) == true || head.Version == "HTTP/1.0";
         if (close) outHeaders.Add(new("Connection", "close"));
-        await conn.WriteResponseAsync(result.Status, Reason(result.Status), outHeaders, result.Body, head.Method == "HEAD", _cts.Token);
+        if (result.BinaryBody != null) await conn.WriteResponseAsync(result.Status, Reason(result.Status), outHeaders, result.BinaryBody, head.Method == "HEAD", _cts.Token);
+        else await conn.WriteResponseAsync(result.Status, Reason(result.Status), outHeaders, result.Body, head.Method == "HEAD", _cts.Token);
         return !close;
     }
 
@@ -315,11 +317,14 @@ internal sealed class ForwardProxyServer
 
         public Task WriteRawAsync(string text, CancellationToken ct) => _stream.WriteAsync(Encoding.Latin1.GetBytes(text), ct).AsTask();
 
-        public async Task WriteResponseAsync(int status, string reason, IEnumerable<KeyValuePair<string, string>>? headers, string body, bool headOnly, CancellationToken ct)
+        public Task WriteResponseAsync(int status, string reason, IEnumerable<KeyValuePair<string, string>>? headers, string body, bool headOnly, CancellationToken ct) =>
+            WriteResponseAsync(status, reason, headers, Encoding.UTF8.GetBytes(body), headOnly, ct);
+
+        public async Task WriteResponseAsync(int status, string reason, IEnumerable<KeyValuePair<string, string>>? headers, byte[] body, bool headOnly, CancellationToken ct)
         {
             // 1xx, 204 and 304 responses never have a body (and no Content-Length / Content-Type).
             bool noBody = status is 204 or 304 or < 200;
-            var bytes = noBody ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(body);
+            var bytes = noBody ? Array.Empty<byte>() : body;
             var sb = new StringBuilder();
             sb.Append("HTTP/1.1 ").Append(status).Append(' ').Append(reason).Append("\r\n");
             bool hasType = noBody;

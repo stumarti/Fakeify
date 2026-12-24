@@ -4,6 +4,7 @@ import os
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -100,3 +101,17 @@ def test_proxy_live_url(upstream):
     assert body["customer"].keys() == REAL["customer"].keys()
     assert body["customer"]["name"] != REAL["customer"]["name"]
     assert isinstance(body["customer"]["total"], float)
+
+
+def test_document_through_server(tmp_path):
+    samples = Path(__file__).resolve().parents[2] / "samples" / "documents"
+    out = tmp_path / "statement.pdf"
+    result = fakeify.fakeify_document(samples / "bank-statement.pdf", out, seed=5)
+    assert out.read_bytes().startswith(b"%PDF-") and result.replaced > 40
+    assert "Ashcombe" not in result.text and "GB33 BUKB" not in result.text
+
+
+def test_document_upload_page():
+    req = urllib.request.Request(os.environ["FAKEIFY_SERVER"].rstrip("/") + "/documents")
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        assert "Fake a document" in resp.read().decode("utf-8")

@@ -196,6 +196,63 @@ catch (Exception ex) { Check("server: POST and 204 handling (" + (ex.InnerExcept
     Check("diff handles inserted lines", la.Count == 1 && lb.Count == 2);
 }
 
+// Documents: free-text detection, then real PDF / Word / Excel files.
+{
+    var df = new DocumentFaker(new FakeOptions { Seed = 11 });
+    Check("IBAN check digits", DocumentFaker.IsValidIban("GB33 BUKB 2020 1555 5555 55") && DocumentFaker.IsValidIban("DE89370400440532013000") && !DocumentFaker.IsValidIban("GB34 BUKB 2020 1555 5555 55"));
+    bool ibansValid = Enumerable.Range(0, 50).All(_ => { var f = df.FakeIban("GB33 BUKB 2020 1555 5555 55"); return DocumentFaker.IsValidIban(f) && f.StartsWith("GB") && f.Length == 27 && f[4] == ' '; });
+    Check("fake IBANs: same country and layout, valid checksum", ibansValid);
+
+    string letter = "Mr Oliver Ashcombe\n14 Linden Grove\nKingston upon Thames\nKT2 6QH\n\nDear Oliver,\nYour balance on 01/11/2024 was £4,215.80; on 30/11/2024 it was £5,000.00.\n" +
+                    "IBAN GB33 BUKB 2020 1555 5555 55, BIC BUKBGB22. Pay to GB29 NWBK 6016 1331 9268 19 500.00\nEmail oliver.ashcombe@example-mail.co.uk. Page 1 of 2";
+    var d2 = new DocumentFaker(new FakeOptions { Seed = 5 });
+    d2.Learn(letter);
+    string fakeLetter = d2.Apply(letter);
+    if (verbose) Console.WriteLine(fakeLetter);
+    Check("document text: names, street, town, postcode, IBANs, BIC, email replaced",
+        new[] { "Ashcombe", "Oliver", "Linden", "Kingston", "KT2 6QH", "GB33 BUKB", "BUKBGB22", "GB29 NWBK", "example-mail" }.All(v => !fakeLetter.Contains(v)));
+    Check("document text: labels and page numbers kept", fakeLetter.Contains("Dear ") && fakeLetter.Contains("Your balance on") && fakeLetter.EndsWith("Page 1 of 2") && fakeLetter.Contains("IBAN GB"));
+    var dates = System.Text.RegularExpressions.Regex.Matches(fakeLetter, @"\d\d/\d\d/\d{4}").Select(m => DateTime.ParseExact(m.Value, "dd/MM/yyyy", null)).ToList();
+    Check("document text: dates move together (same gap, valid dates)", dates.Count == 2 && (dates[1] - dates[0]).TotalDays == 29);
+    var amounts = System.Text.RegularExpressions.Regex.Matches(fakeLetter, @"£([\d,]+\.\d\d)").Select(m => decimal.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
+    Check("document text: amounts scaled by one factor", amounts.Count == 2 && Math.Abs(amounts[0] / 4215.80m - amounts[1] / 5000m) < 0.0001m && amounts[0] != 4215.80m);
+    Check("document text: the IBAN next to an amount is found exactly", fakeLetter.Contains("GB") && System.Text.RegularExpressions.Regex.IsMatch(fakeLetter, @"Pay to GB\d\d [A-Z]{4} \d{4} \d{4} \d{4} \d\d \d"));
+
+    string docs = Path.Combine(samples, "documents");
+    if (!Fakeify.Documents.DocumentFakeifier.PdfSupported(out var pdfError))
+    {
+        Console.WriteLine("SKIP  PDF tests: " + pdfError);
+    }
+    else
+    {
+        var pdf = Fakeify.Documents.DocumentFakeifier.Fakeify(File.ReadAllBytes(Path.Combine(docs, "bank-statement.pdf")), "bank-statement.pdf", new FakeOptions { Seed = 2 });
+        if (verbose) Console.WriteLine(pdf.Summary() + "\n" + pdf.FakeText);
+        Check("PDF: fake copy is a PDF", pdf.Output.Length > 1000 && System.Text.Encoding.ASCII.GetString(pdf.Output, 0, 5) == "%PDF-");
+        Check("PDF: no real values in the fake copy", new[] { "Ashcombe", "GB33 BUKB 2020 1555 5555 55", "41823760", "Linden Grove", "KT2 6QH", "4,215.80", "HOLLOWAY", "PEMBERTON", "Northbridge" }.All(v => !pdf.FakeText.Contains(v)));
+        Check("PDF: labels, layout words and watermark there", pdf.FakeText.Contains("Opening balance") && pdf.FakeText.Contains("Sort code") && pdf.FakeText.Contains("FAKE DATA") && pdf.Warnings.Count == 0);
+        Check("PDF: metadata dropped", !System.Text.Encoding.Latin1.GetString(pdf.Output).Contains("Ashcombe"));
+
+        var tricky = Fakeify.Documents.DocumentFakeifier.Fakeify(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "documents", "tricky.pdf")), "tricky.pdf", new FakeOptions { Seed = 2 });
+        if (verbose) Console.WriteLine(tricky.Summary() + "\n" + string.Join("\n", tricky.Warnings) + "\n" + tricky.FakeText);
+        Check("PDF: text in forms, form fields and OCR layers is faked", !tricky.FakeText.Contains("Thornfield") && !tricky.FakeText.Contains("NL91 ABNA") && !tricky.FakeText.Contains("88213407"));
+        Check("PDF: scanned pages are reported", tricky.Warnings.Count(w => w.Contains("scan")) == 2 && !tricky.Warnings.Any(w => w.Contains("could still be read")));
+
+        var word = Fakeify.Documents.DocumentFakeifier.Fakeify(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "documents", "word-export.pdf")), "word-export.pdf", new FakeOptions { Seed = 2 });
+        Check("PDF from Word: a line-wrapped email is replaced", !word.FakeText.Contains("priya.raman") && !word.FakeText.Contains("northbridge"));
+    }
+
+    var docx = Fakeify.Documents.DocumentFakeifier.Fakeify(File.ReadAllBytes(Path.Combine(docs, "loan-letter.docx")), "loan-letter.docx", new FakeOptions { Seed = 3 });
+    string docxXml = ZipText(docx.Output);
+    Check("Word: names, account and amounts replaced everywhere", new[] { "Ashcombe", "41823760", "Priya", "12,500.00", "Linden" }.All(v => !docxXml.Contains(v)));
+    Check("Word: formatting kept (bold run still bold)", docxXml.Contains("<w:b />") || docxXml.Contains("<w:b/>"));
+
+    var xlsx = Fakeify.Documents.DocumentFakeifier.Fakeify(File.ReadAllBytes(Path.Combine(docs, "ledger.xlsx")), "ledger.xlsx", new FakeOptions { Seed = 3 });
+    string xlsxXml = ZipText(xlsx.Output);
+    Check("Excel: names, emails and IBANs replaced", new[] { "Helena", "Voss", "DE89 3704", "wierzbicki" }.All(v => !xlsxXml.Contains(v, StringComparison.OrdinalIgnoreCase)));
+    Check("Excel: formulas kept and recalculated on open", xlsxXml.Contains("SUM(E2:E4)") && xlsxXml.Contains("fullCalcOnLoad=\"1\""));
+    Check("Excel: dates stay dates in the preview", System.Text.RegularExpressions.Regex.IsMatch(xlsx.FakeText, @"\d{4}-\d\d-\d\d"));
+}
+
 Console.WriteLine(failures == 0 ? "\nAll tests passed." : $"\n{failures} test(s) failed.");
 return failures == 0 ? 0 : 1;
 
@@ -263,6 +320,12 @@ async Task ServerPostTests()
 
     await host.StopAsync();
     upstream.Stop();
+}
+
+static string ZipText(byte[] zip)
+{
+    using var a = new System.IO.Compression.ZipArchive(new MemoryStream(zip));
+    return string.Concat(a.Entries.Where(e => e.FullName.EndsWith(".xml") || e.FullName.EndsWith(".rels")).Select(e => new StreamReader(e.Open()).ReadToEnd()));
 }
 
 static int FreePort()

@@ -12,4 +12,10 @@
     <ProjectReference Include="..\..\src\Fakeify.Proxy\Fakeify.Proxy.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="documents/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Import Project="..\..\src\Fakeify.Documents\Pdfium.targets" />
+
 </Project>

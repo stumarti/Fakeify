@@ -8,6 +8,9 @@
 Works with dicts/lists (as JSON) and with text in any format Fakeify understands: JSON, CSV, XML, YAML,
 SQL, .env/INI/TOML, HTML, Markdown tables, query strings, raw HTTP and plain text/logs.
 
+Documents too: ``fakeify_document("statement.pdf")`` writes ``statement (fake).pdf`` with fake names, numbers,
+IBANs and addresses (PDF, Word .docx, Excel .xlsx and PowerPoint .pptx).
+
 It runs the ``fakeify`` command-line tool (download it from the GitHub releases) or, if you set
 ``FAKEIFY_SERVER`` / pass ``server=``, a running Fakeify server.
 """
@@ -30,6 +33,8 @@ __all__ = [
     "fakeify_text",
     "fakeify_file",
     "fakeify_detailed",
+    "fakeify_document",
+    "DocumentResult",
     "FakeifyResult",
     "FakeifyError",
     "FakeifyNotFound",
@@ -52,6 +57,9 @@ _EXTENSIONS = {
 }
 
 Data = Union[str, bytes, dict, list]
+
+#: File types handled by :func:`fakeify_document` (a fake copy of the file is written).
+DOCUMENT_EXTENSIONS = (".pdf", ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm")
 
 
 class FakeifyError(RuntimeError):
@@ -110,8 +118,14 @@ def fakeify_text(data: Union[str, bytes], format: Optional[str] = None, **kwargs
 
 
 def fakeify_file(path: Union[str, os.PathLike], format: Optional[str] = None, *, out: Union[str, os.PathLike, None] = None, **kwargs: Any) -> str:
-    """Fake a file. The format is taken from the extension unless given. Writes to ``out`` if set."""
+    """Fake a file. The format is taken from the extension unless given. Writes to ``out`` if set.
+
+    PDF, Word, Excel and PowerPoint files are handed to :func:`fakeify_document`: the fake copy is written
+    (to ``out``, or next to the original as "name (fake).ext") and its path is returned.
+    """
     p = Path(path)
+    if format is None and p.suffix.lower() in DOCUMENT_EXTENSIONS:
+        return str(fakeify_document(p, out, **kwargs).path)
     fmt = format or _EXTENSIONS.get(p.suffix.lower()) or ("env" if p.name.startswith(".env") else None)
     text = fakeify_text(p.read_text(encoding="utf-8"), fmt, **kwargs)
     if out is not None:
@@ -146,6 +160,117 @@ def fakeify_detailed(
     if server and cli is None:
         return _via_server(data, format, seed, consistent, preserve_keys, level, server, api_key or os.environ.get("FAKEIFY_API_KEY"), timeout)
     return _via_cli(data, format, seed, consistent, preserve_keys, level, cli, timeout)
+
+
+@dataclass
+class DocumentResult:
+    """The fake copy of a document written by :func:`fakeify_document`."""
+
+    path: Path
+    format: str
+    replaced: int
+    summary: str
+    warnings: list
+    text: str
+
+
+def fakeify_document(
+    path: Union[str, os.PathLike],
+    out: Union[str, os.PathLike, None] = None,
+    *,
+    seed: Optional[int] = None,
+    level: Optional[int] = None,
+    remove_images: bool = False,
+    watermark: bool = True,
+    keep_totals: bool = True,
+    password: Optional[str] = None,
+    consistent: bool = True,
+    cli: Union[str, Sequence[str], None] = None,
+    server: Optional[str] = None,
+    api_key: Optional[str] = None,
+    timeout: float = 300,
+    **_ignored: Any,
+) -> DocumentResult:
+    """Write a fake copy of a PDF, Word, Excel or PowerPoint file.
+
+    Names, companies, addresses, IBANs, card and account numbers, amounts and dates are replaced; the layout stays.
+    ``out`` defaults to "name (fake).ext" next to the original. ``keep_totals`` scales amounts so totals still add
+    up; ``watermark`` stamps PDFs with FAKE DATA; ``remove_images`` blanks pictures. The original is never changed.
+    """
+    src = Path(path)
+    target = Path(out) if out is not None else src.with_name(f"{src.stem} (fake){src.suffix}")
+    if target.resolve() == src.resolve():
+        raise ValueError("out must not be the original file")
+    server = server or os.environ.get("FAKEIFY_SERVER")
+    if server and cli is None:
+        return _document_via_server(src, target, seed, level, remove_images, watermark, keep_totals, password, consistent,
+                                    server, api_key or os.environ.get("FAKEIFY_API_KEY"), timeout)
+    cmd = find_cli(cli) + [str(src), "-o", str(target), "--json"]
+    if seed is not None:
+        cmd += ["--seed", str(int(seed))]
+    if level is not None:
+        cmd += ["--level", str(_check_level(level))]
+    if remove_images:
+        cmd.append("--remove-images")
+    if not watermark:
+        cmd.append("--no-watermark")
+    if not keep_totals:
+        cmd.append("--random-amounts")
+    if not consistent:
+        cmd.append("--no-consistent")
+    if password:
+        cmd += ["--password", password]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    except FileNotFoundError as e:
+        raise FakeifyNotFound(f"Couldn't run {cmd[0]!r}: {e}") from e
+    except subprocess.TimeoutExpired as e:
+        raise FakeifyError(f"fakeify took longer than {timeout} s") from e
+    stdout = proc.stdout.decode("utf-8", errors="replace")
+    try:
+        payload = json.loads(stdout) if stdout.strip() else {}
+    except json.JSONDecodeError:
+        payload = {}
+    if payload.get("error"):
+        raise FakeifyError(payload["error"])
+    if proc.returncode != 0 or "outputFile" not in payload:
+        raise FakeifyError(proc.stderr.decode("utf-8", errors="replace").strip() or f"fakeify exited with code {proc.returncode}")
+    warnings = [w for w in (payload.get("warnings") or "").split("\n") if w]
+    return DocumentResult(target, payload.get("format", ""), int(payload.get("replaced", 0)), payload.get("summary", ""), warnings, payload.get("text", ""))
+
+
+def _document_via_server(src, target, seed, level, remove_images, watermark, keep_totals, password, consistent, server, api_key, timeout) -> DocumentResult:
+    import base64
+
+    query = {"name": src.name, "envelope": "json", "watermark": "1" if watermark else "0",
+             "amounts": "scale" if keep_totals else "random", "removeImages": "1" if remove_images else "0"}
+    if seed is not None:
+        query["seed"] = str(int(seed))
+    if level is not None:
+        query["level"] = str(_check_level(level))
+    if not consistent:
+        query["consistent"] = "false"
+    req = urllib.request.Request(server.rstrip("/") + "/fakeify/file?" + urllib.parse.urlencode(query), data=src.read_bytes(),
+                                 method="POST", headers={"Content-Type": "application/octet-stream"})
+    if api_key:
+        req.add_header("X-Fakeify-Key", api_key)
+    if password:
+        req.add_header("X-Fakeify-Password", password)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", "replace")
+        try:
+            body = json.loads(body).get("error", body)
+        except (ValueError, AttributeError):
+            pass
+        raise FakeifyError(f"Fakeify server returned {e.code}: {str(body).strip()}") from e
+    except urllib.error.URLError as e:
+        raise FakeifyNotFound(f"Couldn't reach the Fakeify server at {server}: {e.reason}") from e
+    target.write_bytes(base64.b64decode(payload["data"]))
+    return DocumentResult(target, payload.get("format", ""), int(payload.get("replaced", 0)), payload.get("summary", ""),
+                          list(payload.get("warnings") or []), payload.get("text", ""))
 
 
 #: Aggressiveness levels.

@@ -22,6 +22,16 @@ It needs the `fakeify` command-line tool: download `fakeify-cli-<platform>` from
 on your `PATH` — or set `FAKEIFY_CLI=/path/to/fakeify`. Alternatively point it at a running Fakeify server with
 `FAKEIFY_SERVER=http://127.0.0.1:5577` (and `FAKEIFY_API_KEY` if the server has one).
 
+## Documents
+
+```python
+from fakeify import fakeify_document
+
+r = fakeify_document("statement.pdf")          # writes "statement (fake).pdf"; also .docx, .xlsx, .pptx
+print(r.summary)                               # "Replaced 24 amounts, 15 dates, 6 names, 2 IBANs …"
+fakeify_document("ledger.xlsx", "tests/data/ledger.xlsx", seed=1, keep_totals=True, remove_images=False)
+```
+
 ## Use
 
 ```python

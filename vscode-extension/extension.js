@@ -17,8 +17,11 @@ const LANGUAGE_FORMATS = {
   javascript: 'js', typescript: 'js', javascriptreact: 'js', typescriptreact: 'js', python: 'python',
 };
 
+const DOCUMENT_EXTENSIONS = ['.pdf', '.docx', '.docm', '.xlsx', '.xlsm', '.pptx', '.pptm'];
+
 /** @param {vscode.ExtensionContext} context */
 function activate(context) {
+  vscode.commands.executeCommand('setContext', 'fakeify.documentExtensions', DOCUMENT_EXTENSIONS);
   const output = vscode.window.createOutputChannel('Fakeify');
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   context.subscriptions.push(output, status);
@@ -33,6 +36,9 @@ function activate(context) {
 
   // Open a fake copy of the selection / file in a new untitled tab (works on read-only files too).
   register('fakeify.openCopy', async (uri) => {
+    if (uri instanceof vscode.Uri && DOCUMENT_EXTENSIONS.includes(path.extname(uri.fsPath).toLowerCase())) {
+      return vscode.commands.executeCommand('fakeify.fakeDocument', uri);
+    }
     let text, languageId;
     if (uri instanceof vscode.Uri && (!vscode.window.activeTextEditor || vscode.window.activeTextEditor.document.uri.toString() !== uri.toString())) {
       const doc = await vscode.workspace.openTextDocument(uri);
@@ -64,6 +70,33 @@ function activate(context) {
     const result = await run(context, text, whole ? editor.document.languageId : null);
     await vscode.env.clipboard.writeText(result.output);
     report(status, result, 'copied to clipboard');
+  });
+
+  // Write "name (fake).pdf" next to a PDF, Word, Excel or PowerPoint file.
+  register('fakeify.fakeDocument', async (uri) => {
+    if (!(uri instanceof vscode.Uri)) {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectMany: false, openLabel: 'Make fake copy',
+        filters: { Documents: DOCUMENT_EXTENSIONS.map(e => e.slice(1)) },
+      });
+      if (!picked || picked.length === 0) return;
+      uri = picked[0];
+    }
+    const src = uri.fsPath;
+    const ext = path.extname(src);
+    const out = path.join(path.dirname(src), `${path.basename(src, ext)} (fake)${ext}`);
+    const result = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `Fakeify: making a fake copy of ${path.basename(src)}…` },
+      () => runDocument(context, src, out));
+    status.text = `$(sparkle) ${result.replaced} faked`;
+    status.tooltip = result.summary;
+    status.show();
+    setTimeout(() => status.hide(), 6000);
+    const warnings = (result.warnings || '').split('\n').filter(Boolean);
+    const show = warnings.length ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+    const choice = await show(`Fakeify: wrote ${path.basename(out)}. ${result.summary}${warnings.length ? ' ' + warnings.join(' ') : ''}`, 'Open', 'Reveal in Explorer');
+    if (choice === 'Open') await vscode.env.openExternal(vscode.Uri.file(out));
+    else if (choice === 'Reveal in Explorer') await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(out));
   });
 
   // Paste whatever is on the clipboard, fakeified.
@@ -134,6 +167,33 @@ function run(context, text, languageId) {
       resolve(parsed);
     });
     child.stdin.end(text, 'utf8');
+  });
+}
+
+function runDocument(context, src, out) {
+  const cfg = vscode.workspace.getConfiguration('fakeify');
+  const args = [src, '-o', out, '--json'];
+  const seed = cfg.get('seed');
+  if (typeof seed === 'number') args.push('--seed', String(seed));
+  if (cfg.get('consistentValues') === false) args.push('--no-consistent');
+  const level = cfg.get('level');
+  if (typeof level === 'number' && level !== 3) args.push('--level', String(level));
+  if (cfg.get('documents.watermark') === false) args.push('--no-watermark');
+  if (cfg.get('documents.keepTotals') === false) args.push('--random-amounts');
+  if (cfg.get('documents.removeImages') === true) args.push('--remove-images');
+  return new Promise((resolve, reject) => {
+    const child = spawn(cliPath(context), args, { windowsHide: true });
+    const outBuf = [], err = [];
+    child.stdout.on('data', d => outBuf.push(d));
+    child.stderr.on('data', d => err.push(d));
+    child.on('error', reject);
+    child.on('close', code => {
+      let parsed = null;
+      try { parsed = JSON.parse(Buffer.concat(outBuf).toString('utf8')); } catch { /* handled below */ }
+      if (parsed && parsed.error) return reject(new Error(parsed.error));
+      if (code !== 0 || !parsed) return reject(new Error(Buffer.concat(err).toString('utf8').trim() || `fakeify exited with code ${code}`));
+      resolve(parsed);
+    });
   });
 }
 
